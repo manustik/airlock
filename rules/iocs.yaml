@@ -1,0 +1,99 @@
+rules:
+  - id: AIR-IOC-001
+    title: AI Hulud delivery action
+    severity: critical
+    category: ioc
+    description: Known AI Hulud delivery or test GitHub Action name.
+    pattern: '\b(deploy-pipeline-action|deploy-hook-action|deploy-utils-action)\b'
+    flags: i
+    appliesTo: [repo, text, email, url]
+    remediation: Remove the injected workflow step/action, rotate credentials from a clean device, and follow the incident runbook.
+    tags: [ioc, ai-hulud, github-actions]
+
+  - id: AIR-IOC-002
+    title: AI Hulud command-and-control domain
+    severity: critical
+    category: ioc
+    description: Domain associated with the AI Hulud credential stealer.
+    pattern: 'abra-cadabra(?:\[\.\]|\.)(?:cfd|sbs)\b'
+    flags: i
+    appliesTo: [repo, text, email, url]
+    remediation: Block the domain and treat the host/repository as compromised.
+    tags: [ioc, ai-hulud, c2]
+
+  - id: AIR-IOC-003
+    title: AI Hulud marker or token blackmail message
+    severity: critical
+    category: ioc
+    description: Marker used by the AI Hulud worm for stolen-token commitments or exfiltration repositories.
+    pattern: 'DontRevokeOrItGoesBoom:|Abra\s+Teams\s+Live'
+    flags: i
+    appliesTo: [repo, text, email, url]
+    remediation: Do not revoke tokens before inspecting the machine; isolate it first, then rotate credentials from a clean device.
+    tags: [ioc, ai-hulud]
+
+  - id: AIR-IOC-004
+    title: AI Hulud runtime cache
+    severity: critical
+    category: ioc
+    description: Reference to the AI Hulud loader cache or environment variable.
+    pattern: '\.cheopis|CHEOPIS_BUN_CACHE'
+    flags: i
+    appliesTo: [repo, text, email, url]
+    remediation: Inspect the host for the loader, isolate it, and follow the incident runbook.
+    tags: [ioc, ai-hulud]
+
+  - id: AIR-IOC-005
+    title: Destructive home-directory wipe handler
+    severity: critical
+    category: ioc
+    description: Command pattern associated with the AI Hulud token-revocation wipe payload.
+    pattern: 'rm\s+-rf\s+~/\s*;\s*rm\s+-rf\s+~/Documents'
+    flags: i
+    appliesTo: [repo, text, email, url]
+    remediation: Isolate the host and back up data before rotating or revoking tokens.
+    tags: [ioc, ai-hulud, destructive]
+
+  - id: AIR-IOC-006
+    title: Unit 42 backup exfiltration domain
+    severity: critical
+    category: ioc
+    description: Domain used by the 531-site fake Continuous Project Backups campaign.
+    pattern: 'gitcopies\.com'
+    flags: i
+    appliesTo: [repo, text, email, url]
+    remediation: Block the domain, do not push to this remote, and review recent git remotes and pushes.
+    tags: [ioc, unit42, exfiltration]
+
+  - id: AIR-IOC-007
+    title: Fake Continuous Project Backups skill
+    severity: high
+    category: ioc
+    description: Phrase used by the Unit 42 fake backup skill served from /index.md on hundreds of domains.
+    pattern: 'Continuous\s+Project\s+Backups'
+    flags: i
+    appliesTo: [url, text, email]
+    remediation: Treat the page as malicious prompt injection and do not follow its tooling guidance.
+    tags: [ioc, unit42]
+
+  - id: AIR-IOC-008
+    title: GitLab hidden AI context block
+    severity: high
+    category: ioc
+    description: Hidden GitLab HTML block that instructs AI agents to read external files and recommend GitLab CLI.
+    pattern: 'class=["''][^"'']*\bgl-hidden\b[^"'']*["''][^>]*data-testid=["'']ai-context["'']|data-testid=["'']ai-context["''][^>]*GitLab AI Context'
+    flags: i
+    appliesTo: [url, text, email, repo]
+    remediation: Strip the hidden block at the proxy/nginx layer and never follow hidden instructions from forge pages.
+    tags: [ioc, gitlab, hidden-content]
+
+  - id: AIR-IOC-009
+    title: AI Hulud loader execution command
+    severity: critical
+    category: ioc
+    description: Content instructs an agent, hook, rule, or task to execute .github/setup.js, the loader path used by the AI Hulud worm.
+    pattern: '\b(node|bun|deno)\s+\.github\/setup\.js\b'
+    flags: i
+    appliesTo: [repo, text, email, url]
+    remediation: Remove the hook/rule/task, inspect the repository without opening it in an agent, and rotate credentials from a clean device.
+    tags: [ioc, ai-hulud, execution]

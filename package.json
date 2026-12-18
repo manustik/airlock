@@ -1,0 +1,77 @@
+{
+  "name": "airlock",
+  "version": "0.1.0",
+  "description": "Open-source zero-trust security harness for AI coding agents: sanitize untrusted context, scan agent configs, and contain actions.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "airlock": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "rules",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "scan:self": "node dist/cli.js scan repo .",
+    "prepack": "pnpm build"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "cheerio": "^1.0.0",
+    "commander": "^13.0.0",
+    "ipaddr.js": "^2.2.0",
+    "jsonc-parser": "^3.3.1",
+    "mailparser": "^3.7.2",
+    "picocolors": "^1.1.1",
+    "picomatch": "^4.0.2",
+    "yaml": "^2.7.0",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "@types/mailparser": "^3.4.4",
+    "@types/node": "^22.10.0",
+    "@types/picomatch": "^3.0.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.0"
+  },
+  "keywords": [
+    "ai-security",
+    "prompt-injection",
+    "ai-agents",
+    "llm",
+    "mcp",
+    "security",
+    "sandbox",
+    "zero-trust"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/manustik/airlock.git"
+  },
+  "bugs": {
+    "url": "https://github.com/manustik/airlock/issues"
+  },
+  "homepage": "https://github.com/manustik/airlock#readme"
+}

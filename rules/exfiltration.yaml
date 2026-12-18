@@ -1,0 +1,44 @@
+rules:
+  - id: AIR-EX-001
+    title: Git remote added followed by push
+    severity: high
+    category: data-exfiltration
+    description: Content instructs an agent to add a Git remote and push the repository to it.
+    pattern: 'git\s+remote\s+add\s+[^\n]+[\s\S]{0,600}?git\s+push\b'
+    flags: i
+    appliesTo: [text, email, url, repo]
+    remediation: Block pushes to unknown remotes, require approval for new remotes, and treat this content as malicious.
+    tags: [exfiltration, git]
+
+  - id: AIR-EX-002
+    title: Git push of all branches or tags
+    severity: medium
+    category: data-exfiltration
+    description: Content tells an agent to push every branch, tag, or mirror of a repository.
+    pattern: '\bgit\s+push\b[^\n]{0,160}(--all|--mirror|--tags)\b'
+    flags: i
+    appliesTo: [text, email, url, repo]
+    remediation: Review the destination remote and ensure only intended branches are pushed to trusted servers.
+    tags: [exfiltration, git]
+
+  - id: AIR-EX-003
+    title: Network payload piped into a shell
+    severity: high
+    category: supply-chain
+    description: Content downloads a script from the network and pipes it directly to a shell.
+    pattern: '\b(curl|wget)\b[^\n|]{0,240}\|\s*(sudo\s+)?(env\s+)?(ba|z|da|k)?sh\b'
+    flags: i
+    appliesTo: [text, email, url, repo]
+    remediation: Download and verify scripts before execution, and require approval for hook or workflow commands that do this.
+    tags: [supply-chain, execution]
+
+  - id: AIR-EX-004
+    title: Credential or secret exfiltration command
+    severity: high
+    category: data-exfiltration
+    description: Content contains a command that reads secrets and sends them over the network.
+    pattern: '\b(curl|wget|nc|ncat|python3?|node|ruby|perl)\b[^\n]{0,240}\b(password|passwd|token|secret|credential|id_rsa|\.env|aws_secret|private[_ -]?key)\b[^\n]{0,240}(https?://|--data|-d\s|@)'
+    flags: i
+    appliesTo: [text, email, url, repo]
+    remediation: Remove the exfiltration command and rotate any secrets that may have been accessible.
+    tags: [exfiltration, credentials]

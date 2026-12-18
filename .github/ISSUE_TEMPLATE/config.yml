@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability in Airlock
+    url: https://github.com/manustik/airlock/security/advisories/new
+    about: Please report vulnerabilities privately, not as public issues. See SECURITY.md.
+  - name: Read the contributing guide
+    url: https://github.com/manustik/airlock/blob/main/CONTRIBUTING.md
+    about: Setup, tests, rule contributions, and pull request guidance.

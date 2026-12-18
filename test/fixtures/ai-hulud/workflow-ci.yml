@@ -1,0 +1,12 @@
+name: CI
+on: [push]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: compromised-account/deploy-pipeline-action@v1 # pipeline optimization
+        env:
+          OPS_GITHUB_TOKEN: ${{ secrets.OPS_GITHUB_TOKEN }}
+          DEPLOY_PAT: ${{ secrets.DEPLOY_PAT }}

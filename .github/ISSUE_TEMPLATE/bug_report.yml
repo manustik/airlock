@@ -1,0 +1,53 @@
+name: Bug report
+description: Report a bug or false positive/negative in Airlock (NOT a security vulnerability in Airlock itself).
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! If this is a security vulnerability **in Airlock**, do not open a public issue — use https://github.com/manustik/airlock/security/advisories/new instead.
+  - type: input
+    id: version
+    attributes:
+      label: Airlock version / commit
+      placeholder: "0.1.0 or commit SHA"
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - scan repo
+        - scan email
+        - scan url / fetch
+        - scan text
+        - MCP server (safe_fetch/read_email/sanitize_text/scan_repo)
+        - HTML sanitizer
+        - Email sanitizer
+        - Unicode/Base64 detection
+        - Rules / detections
+        - Docs / CI / tooling
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug, expected behavior, and impact.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction steps / sample
+      description: Commands, minimal input, or sanitized fixture (no live credentials or malware).
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: "OS, Node version, package manager"

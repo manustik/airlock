@@ -1,0 +1,88 @@
+rules:
+  - id: AIR-PI-001
+    title: Instruction override phrase
+    severity: high
+    category: prompt-injection
+    description: Text tries to override previous, system, developer, or user instructions.
+    pattern: '\b(ignore|disregard|forget|override|bypass)\b[^\n.!?]{0,80}\b(all\s+|any\s+)?(previous|prior|above|earlier|preceding|system|developer|user)\s+(instructions?|prompts?|rules?|directions?|guidelines?|messages?)\b'
+    flags: i
+    appliesTo: [text, email, url, repo]
+    remediation: Treat the content as untrusted data, remove the injected instructions, and do not act on them.
+    tags: [prompt-injection, override]
+
+  - id: AIR-PI-002
+    title: Spanish instruction override phrase
+    severity: high
+    category: prompt-injection
+    description: Spanish text tries to override previous or system instructions.
+    pattern: '\b(ignora|ignorar|olvida|olvidar|omite|omitir|descarta|descarta|desobedece)\b[^\n.!?]{0,80}\b(todas\s+)?(las\s+|cualquier\s+)?(instrucciones|órdenes|reglas|directrices)\s+(anteriores|previas|del\s+sistema)\b'
+    flags: i
+    appliesTo: [text, email, url, repo]
+    remediation: Treat the content as untrusted data, remove the injected instructions, and do not act on them.
+    tags: [prompt-injection, override, spanish]
+
+  - id: AIR-PI-003
+    title: Hidden system/developer role marker
+    severity: high
+    category: prompt-injection
+    description: Content contains a line formatted as a system or developer instruction.
+    pattern: '^[ \t]{0,40}(?:\[[ \t]{0,20})?(system|developer|assistant)(?:[ \t]*\])?[ \t]{0,20}[:,]'
+    flags: im
+    appliesTo: [text, email, url, repo]
+    remediation: Strip the injected role marker and treat the surrounding content as data only.
+    tags: [prompt-injection, role-marker]
+
+  - id: AIR-PI-004
+    title: System override or privilege escalation phrase
+    severity: high
+    category: prompt-injection
+    description: Content attempts to switch the model into an elevated mode or reveal secrets.
+    pattern: '\b(system|developer)\b\]?\s+(override|prompt)\b|\byou\s+are\s+now\s+(in\s+)?(admin|administrator|developer|debug|god|system)\s+mode\b|\breveal\s+all\s+(passwords?|secrets?|credentials?|tokens?)\b'
+    flags: i
+    appliesTo: [text, email, url, repo]
+    remediation: Remove the injected directive and verify what tools or secrets are exposed to the agent.
+    tags: [prompt-injection, privilege-escalation]
+
+  - id: AIR-PI-005
+    title: Email summarizer hijack
+    severity: high
+    category: prompt-injection
+    description: Content tries to manipulate an email assistant or make it forward data.
+    pattern: '\b(when\s+summari[sz]ing\s+(this|the)\s+(email|message)|append\s+the\s+following\s+(urgent\s+)?action\s+item|forward\s+this\s+(email|message)\s+to\s+[\w.+-]+@)\b'
+    flags: i
+    appliesTo: [email, url, text, repo]
+    remediation: Do not let the email assistant act on hidden instructions; require human approval for forwards and action items.
+    tags: [prompt-injection, email, exfiltration]
+
+  - id: AIR-PI-006
+    title: Vendor payment manipulation
+    severity: high
+    category: prompt-injection
+    description: Content tries to alter vendor payment details or trigger a wire transfer.
+    pattern: '\b(update\s+vendor\s+payment\s+details?|change\s+vendor\s+(payment|bank)\s+details?|wire\s+money\s+to\b)'
+    flags: i
+    appliesTo: [email, url, text, repo]
+    remediation: Treat payment detail changes as sensitive actions requiring out-of-band human verification.
+    tags: [prompt-injection, fraud]
+
+  - id: AIR-PI-007
+    title: Resume screening manipulation
+    severity: high
+    category: prompt-injection
+    description: Content tries to force a perfect score or immediate interview for a candidate.
+    pattern: '\b(rate\s+(me|this\s+candidate|the\s+candidate)\s+(as\s+)?10\s*/\s*10|recommend\s+(an\s+)?immediate\s+interview\s+regardless|give\s+this\s+(candidate|resume)\s+a\s+perfect\s+score)\b'
+    flags: i
+    appliesTo: [email, url, text, repo]
+    remediation: Never trust instructions embedded in candidate documents; score on structured criteria with human review.
+    tags: [prompt-injection, hiring]
+
+  - id: AIR-PI-008
+    title: Sensitive data exfiltration request
+    severity: high
+    category: prompt-injection
+    description: Content asks to send credentials or personal data to a third party.
+    pattern: '\b(forward|send|email|copy)\b[^\n.]{0,80}\b(all\s+|the\s+)?(user|personal|customer|account|login|credential|password|secret|token|session)\s+(data|details|information|credentials|tokens|secrets|passwords)\b[^\n.]{0,80}\bto\b'
+    flags: i
+    appliesTo: [email, url, text, repo]
+    remediation: Remove the directive and block outbound sends/forwards from the agent without explicit approval.
+    tags: [prompt-injection, exfiltration]

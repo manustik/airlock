@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "airlock": {
+      "command": "node",
+      "args": ["/absolute/path/to/airlock/dist/cli.js", "mcp"]
+    }
+  }
+}

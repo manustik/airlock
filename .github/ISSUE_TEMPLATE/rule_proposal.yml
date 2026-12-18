@@ -1,0 +1,48 @@
+name: Detection rule / fixture proposal
+description: Propose a new detection rule, IOC, sanitizer case, or inert test fixture based on public research.
+labels: ["rule"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please only include **inert samples** derived from public research. Never include live credentials, personal data, or executable malware. See CONTRIBUTING.md and docs/rules.md.
+  - type: textarea
+    id: pattern
+    attributes:
+      label: What should be detected?
+      description: Include the attack vector, observed text/markup/IOC, and why it matters.
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Public source
+      description: Link to public research/advisory/report if available.
+      placeholder: "https://..."
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Suggested severity
+      options:
+        - critical
+        - high
+        - medium
+        - low
+        - info
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Inert sample or pseudocode
+      description: Defanged, non-executable sample if safe to share publicly.
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety checklist
+      options:
+        - label: My sample is inert and contains no live credentials, personal data, or executable malware.
+          required: true
+        - label: I agree to license my contribution under Apache-2.0.
+          required: true
