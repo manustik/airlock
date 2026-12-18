@@ -53,7 +53,7 @@ Out of scope / known limitations (see README):
   - force pushes and branch deletion are blocked;
   - merge commits are disabled; squash and rebase merges are allowed, and head branches are deleted automatically.
 - Release tags matching `refs/tags/v*` are protected against deletion and updates.
-- Only the maintainer (@manustik) has write access; external contributors work from forks. CODEOWNERS assigns `@manustik` as owner of the repository.
+- Only the maintainer (@manustik) has write access; external contributors work from forks. The single maintainer retains an explicit admin bypass on the `main` ruleset for maintenance pushes; external contributors cannot bypass rules and must use pull requests with the required checks. CODEOWNERS assigns `@manustik` as owner of the repository.
 - GitHub Discussions is enabled for questions and ideas; the wiki is disabled so documentation lives in reviewed files.
 - Secret scanning, push protection, non-provider pattern detection, validity checks and private vulnerability reporting are enabled. Dependabot alerts, automated security fixes and weekly Dependabot PRs for npm and GitHub Actions are enabled.
 

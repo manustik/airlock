@@ -12,8 +12,8 @@ importers:
         specifier: ^1.0.0
         version: 1.32.3(zod@4.6.7)
       commander:
-        specifier: ^13.0.0
-        version: 13.1.0
+        specifier: ^15.1.0
+        version: 15.1.0
       htmlparser2:
         specifier: ^12.0.0
         version: 12.0.0
@@ -459,9 +459,9 @@ packages:
     resolution: {integrity: sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg==}
     engines: {node: '>=18'}
 
-  commander@13.1.0:
-    resolution: {integrity: sha512-/rFeCpNJQbhSZjGVwO9RFV3xPqbnERS8MmIQzCtD/zl6gpJuV/bMLuN92oG3F7d8oDEHHRrujSXNUr8fpjntKw==}
-    engines: {node: '>=18'}
+  commander@15.1.0:
+    resolution: {integrity: sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ==}
+    engines: {node: '>=22.12.0'}
 
   content-disposition@2.0.1:
     resolution: {integrity: sha512-e+H0ZXHSWYrENhQzw1LPuP4oF5MzVKmDU6d3hxlvaPEYLLg62MxtQNPRx4SYSuYJSBUgnQIG4HIN2tEtNv7Dog==}
@@ -1364,7 +1364,7 @@ snapshots:
 
   chai@6.3.0: {}
 
-  commander@13.1.0: {}
+  commander@15.1.0: {}
 
   content-disposition@2.0.1: {}
 
