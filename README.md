@@ -229,7 +229,7 @@ Airlock v0.1.0 is a **defense-in-depth MVP**, not a guarantee:
 - **v0.3.0 — Detection & response:** DOM-rendered visibility diff (Chromium/Playwright), IOC incident scanner/runbooks, ML classifier sidecar (advisory), policy profiles, plugin/skill/MCP scanner with Sigstore verification.
 - **Future:** GUI editor watcher (Cursor/VS Code), organization policies, PDF/image sanitization, community IOC feed, packaging/distribution.
 
-See [`docs/architecture.md`](docs/architecture.md) for the Phase 2 design.
+See [`docs/architecture.md`](docs/architecture.md) for the Phase 2 design, and [`docs/objectives.md`](docs/objectives.md) for the detailed development objectives, deliverables, acceptance criteria, milestones, risks, and contribution map.
 
 ---
 
