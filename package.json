@@ -29,7 +29,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "scan:self": "node dist/cli.js scan repo .",
-    "prepack": "pnpm build"
+    "verify:publish-safety": "node scripts/check-publish-safety.mjs"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -38,23 +38,22 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
-    "cheerio": "^1.0.0",
     "commander": "^13.0.0",
+    "htmlparser2": "^12.0.0",
     "ipaddr.js": "^2.2.0",
     "jsonc-parser": "^3.3.1",
     "mailparser": "^3.7.2",
     "picocolors": "^1.1.1",
     "picomatch": "^4.0.2",
     "yaml": "^2.7.0",
-    "zod": "^3.24.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/mailparser": "^3.4.4",
     "@types/node": "^22.10.0",
     "@types/picomatch": "^3.0.2",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
-    "vitest": "^3.0.0"
+    "vitest": "^5.1.2"
   },
   "keywords": [
     "ai-security",

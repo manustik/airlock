@@ -1,0 +1,93 @@
+name: Security guard
+
+# Tamper-resistant guard for CI, security, source, rules, test and publishing files.
+#
+# Triggered with workflow_run: GitHub runs this workflow from the protected
+# default branch after "CI" finishes on a pull request, so a pull request cannot
+# change the guard for itself. It never checks out or executes pull request
+# code, has no third-party actions and no repository secrets. It reads the PR
+# file list and labels through the API with read-only permissions (plus
+# checks: write only to publish its own `security-guard` check run on the PR
+# head commit) and requires an explicit maintainer label for sensitive changes.
+#
+# After adding the `security-approved` label to a PR, the maintainer re-runs
+# this workflow (Actions -> Security guard -> Re-run all jobs, or
+# `gh run rerun <run-id>`) so the passing check is published.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: write
+
+jobs:
+  guard:
+    name: security-guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ github.event.workflow_run.event == 'pull_request' }}
+    steps:
+      - name: Evaluate sensitive files and publish security-guard check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          pr_number="${PR_NUMBER:-}"
+          head_sha="${HEAD_SHA:-}"
+          if [ "${pr_number}" = "null" ]; then pr_number=""; fi
+          if [ "${head_sha}" = "null" ]; then head_sha=""; fi
+          if [ -z "${pr_number}" ] && [ -n "${head_sha}" ]; then
+            commits_pulls="$(gh api "repos/${REPO}/commits/${head_sha}/pulls" 2>/dev/null || echo '[]')"
+            pr_number="$(jq -r '.[0].number // empty' <<<"${commits_pulls}" 2>/dev/null || true)"
+            if [ -n "${pr_number}" ]; then
+              nested_sha="$(jq -r '.[0].head.sha // empty' <<<"${commits_pulls}" 2>/dev/null || true)"
+              if [ -n "${nested_sha}" ]; then head_sha="${nested_sha}"; fi
+            fi
+          fi
+          if [ -z "${pr_number}" ] || [ -z "${head_sha}" ]; then
+            echo "::error::Could not map this CI run to a pull request (pr_number='${pr_number}', head_sha='${head_sha}'). No passing guard check was published; the maintainer must review manually."
+            exit 1
+          fi
+          echo "PR #${pr_number} head ${head_sha}"
+
+          changed="$(gh api --paginate "repos/${REPO}/pulls/${pr_number}/files?per_page=100" --jq '.[].filename')"
+          echo "Changed files:"
+          printf '%s\n' "${changed}"
+          sensitive="$(printf '%s\n' "${changed}" | grep -E '^(\.github/|scripts/|rules/|src/|test/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.json$|vitest\.config\.ts$|SECURITY\.md$|RELEASING\.md$|\.npmrc$)' || true)"
+          labels="$(gh api "repos/${REPO}/issues/${pr_number}/labels?per_page=100" --jq '[.[].name] | join(",")')"
+
+          if [ -z "${sensitive}" ]; then
+            conclusion="success"
+            title="No sensitive files changed"
+            summary="This PR does not touch CI, security, source, rules, test, dependency or publishing files."
+          elif printf ',%s,' "${labels}" | grep -q ',security-approved,'; then
+            conclusion="success"
+            title="Sensitive changes approved by maintainer"
+            summary="The maintainer added the 'security-approved' label after reviewing the sensitive files changed in this PR."
+          else
+            conclusion="failure"
+            title="Maintainer approval required for sensitive changes"
+            summary="This PR changes CI, security, source, rules, test, dependency or publishing files. After reviewing those changes, the maintainer (@manustik) must add the 'security-approved' label and re-run the Security guard workflow to publish the passing check."
+          fi
+
+          sensitive_text="${sensitive:-(none)}"
+          body="$(jq -n \
+            --arg name "security-guard" \
+            --arg head_sha "${head_sha}" \
+            --arg conclusion "${conclusion}" \
+            --arg title "${title}" \
+            --arg summary "${summary}" \
+            --arg text "Sensitive files changed: ${sensitive_text}" \
+            '{name: $name, head_sha: $head_sha, status: "completed", conclusion: $conclusion, output: {title: $title, summary: $summary, text: $text}}')"
+          printf '%s' "${body}" | gh api --method POST "repos/${REPO}/check-runs" --input - --jq '{id, conclusion}'
+          echo "security-guard conclusion: ${conclusion}"
+          if [ "${conclusion}" != "success" ]; then
+            echo "::error::${summary}"
+            exit 1
+          fi

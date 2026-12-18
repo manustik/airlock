@@ -72,8 +72,10 @@ Avoid catastrophic regex backtracking: bound whitespace quantifiers and test rul
 - Use conventional commit-style titles when possible (e.g., `feat(rules): detect a new AI Hulud marker`, `fix(html): strip hidden CSS classes`).
 - Link related issues (`Fixes #123`).
 - Update docs and `CHANGELOG.md` for user-facing changes.
-- CI must pass (`typecheck`, `test`, `build`, CLI smoke test).
+- CI must pass (`typecheck`, `test`, `build`, dependency audit, publish-safety check, CLI smoke test).
+- Pull requests touching `.github/**`, `scripts/**`, `rules/**`, `src/**`, `test/**`, dependency manifests/lockfiles, `SECURITY.md`, `RELEASING.md`, or config files are guarded by the `security-guard` check. After the maintainer reviews those sensitive changes, they add the `security-approved` label and re-run the Security guard workflow; this is expected, not a failure of your PR.
 - Maintainers review security-sensitive changes carefully; expect follow-up questions.
+- Do not add npm lifecycle scripts (`preinstall`, `install`, `postinstall`, `prepare`, `prepack`, etc.); `pnpm verify:publish-safety` must pass. See [`RELEASING.md`](RELEASING.md).
 
 ## Security issues
 

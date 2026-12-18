@@ -1,4 +1,4 @@
-import * as cheerio from 'cheerio';
+import { parseDocument } from 'htmlparser2';
 import type {
   CompiledRule,
   Finding,
@@ -334,10 +334,7 @@ export function sanitizeHtml(
   const findings: Finding[] = [];
   const hiddenCssRules = parseHiddenCssRules(html);
 
-  const $ = cheerio.load(html);
-  const body = $('body')[0] as unknown as MinimalNode | undefined;
-  const root = (body ?? $('body')[0] ?? $.root()[0]) as unknown as MinimalNode | undefined;
-
+  const document = parseDocument(html, { decodeEntities: true });
   const chunks: string[] = [];
 
   const pushHiddenElementFinding = (
@@ -459,14 +456,7 @@ export function sanitizeHtml(
     }
   };
 
-  if (root) {
-    if (root.type === 'tag') {
-      // Body/root element itself has no visible text of its own; process children.
-      walk(root.children ?? []);
-    } else {
-      walk(root.children ?? []);
-    }
-  }
+  walk(document.children as unknown as MinimalNode[]);
 
   const extracted = normalizeExtractedText(chunks.join(''));
 

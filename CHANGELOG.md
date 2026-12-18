@@ -4,6 +4,15 @@ All notable changes to Airlock are documented here. The format is based on [Keep
 
 ## [Unreleased]
 
+### Security
+- Replaced `cheerio` with `htmlparser2` directly for DOM parsing, removing the vulnerable `css-what` dependency chain.
+- Upgraded `zod` to 4.6.7+ (patched memory-exhaustion advisory) and `vitest` to 5.1.2+ (patched transitive advisories); `pnpm audit` is clean.
+- Pinned all GitHub Actions to full commit SHAs, added concurrency cancellation, read-only permissions, dependency audit (`pnpm audit --audit-level=high`) and publish-safety checks to CI.
+- Added tamper-resistant `security-guard` workflow requiring the `security-approved` maintainer label for changes to CI, security, source, rules, tests, dependency and publishing files.
+- Added `scripts/check-publish-safety.mjs` (`pnpm verify:publish-safety`) enforcing inert packages: no lifecycle scripts, explicit `files` allowlist, registry-only dependency specifiers, CLI binary present; removed `prepack` lifecycle script.
+- Added `RELEASING.md`, expanded `SECURITY.md` with repository/release protections, and configured repository rulesets for `main` and release tags, Dependabot alerts/security updates, secret scanning hardening, SHA-pinned Actions enforcement, Discussions, branch cleanup, and disabled wiki/merge commits.
+- Upgraded Dependabot configuration with `dependencies` labels and grouped minor/patch and GitHub Actions updates.
+
 ### Planned
 - Phase 2 Safe Runner: sandboxed agent execution, hook lockdown, allowlisted egress proxy, Git remote guard, scoped token broker, approvals, audit log.
 - Phase 3 Detection & response: headless DOM visibility diff, incident scanner/runbooks, plugin/skill/MCP scanner, signed rules feed.
