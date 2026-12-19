@@ -1,0 +1,25 @@
+# Example Airlock config file.
+#
+# Pass explicitly with --config .airlock.example.yaml. Config files inside
+# untrusted repositories are NEVER auto-loaded; this is intentional so an
+# attacker cannot disable the scanner by committing a config file.
+version: 1
+
+# Drop findings from matching repository paths. An entry with rules only drops
+# those rule IDs for the path; without rules it ignores every rule for the path.
+ignore:
+  - docs/**
+  - path: test/fixtures/**
+    rules:
+      - AIR-PI-001
+      - AIR-EX-002
+
+# Override severity or disable a bundled rule for this policy.
+# Unknown rule IDs are rejected so typos fail closed.
+rules:
+  AIR-EX-002: medium
+  # AIR-IOC-007: "off"
+
+# Optional scanner limits (bytes).
+maxFileBytes: 5000000
+largeScriptBytes: 1000000

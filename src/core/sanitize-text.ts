@@ -8,6 +8,7 @@ import type {
 import { SEVERITY_ORDER } from '../types.js';
 import { scanBase64 } from './base64.js';
 import { extractHtmlComments, stripRanges } from './comments.js';
+import { scanEncodedPayloads } from './encodings.js';
 import { applyRules, findRedactionSpans, redactSpans } from './rules.js';
 import { lineColumnAt, sanitizeForDisplay } from './text-utils.js';
 import { stripHiddenUnicode } from './unicode.js';
@@ -94,6 +95,14 @@ export function sanitizeText(
         : finding,
     ),
   );
+
+  const encodedResult = scanEncodedPayloads(text, options.rules, {
+    target: options.target,
+    filePath: options.filePath,
+    redact: true,
+  });
+  text = encodedResult.text;
+  findings.push(...encodedResult.findings);
 
   const base64Result = scanBase64(text, options.rules, {
     target: options.target,

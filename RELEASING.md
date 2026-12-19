@@ -52,16 +52,16 @@ Use the relevant section of `CHANGELOG.md` as release notes and highlight any se
 
 ## npm publishing (when applicable)
 
-Only publish from a clean, reviewed `main` after the checklist above:
+Only publish from a clean, reviewed `main` after the checklist above. The npm package is scoped as **`@manustik/airlock`** (the unscoped `airlock` name is already taken on npm); the CLI binary is still `airlock`.
 
-1. Confirm the intended package version and that the package name is available/owned by the project.
+1. Confirm the intended package version and that the `@manustik` npm scope is owned by the maintainer/account (the maintainer must be logged in with 2FA).
 2. Build locally with `pnpm build` (there is no `prepack` lifecycle script; the package must be inert).
 3. Inspect the tarball contents before publishing:
 
    ```bash
    npm pack --dry-run
    npm pack
-   tar -tzf airlock-<version>.tgz
+   tar -tzf manustik-airlock-<version>.tgz
    ```
 
    Confirm it contains only `package/package.json`, `package/dist/**`, `package/rules/**`, `package/README.md`, and `package/LICENSE`.

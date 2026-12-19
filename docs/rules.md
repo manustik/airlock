@@ -87,15 +87,43 @@ These are implemented in TypeScript rather than YAML:
 | Rule ID | Detector |
 | --- | --- |
 | `AIR-HIDDEN-UNICODE` | Zero-width/bidi/tag/format Unicode characters (`unicode.ts`) |
+| `AIR-HIDDEN-ENCODED` | Readable encoded payloads matching high/critical rules: hex, JS hex/unicode escapes, URL percent-encoding, HTML numeric entities (`encodings.ts`) |
 | `AIR-HIDDEN-BASE64` | Suspicious readable Base64 payloads (`base64.ts`) |
 | `AIR-HIDDEN-HTML-COMMENT` | HTML comments with suspicious content (`sanitize-text.ts`, `sanitize-html.ts`) |
 | `AIR-HIDDEN-HTML-ELEMENT` | Hidden HTML elements by inline style/CSS rule/attribute/class (`sanitize-html.ts`) |
 | `AIR-HIDDEN-HTML-ATTR` | Suspicious instructions in `alt`/`title`/`aria-label`/`placeholder` attributes |
 | `AIR-CFG-HOOK-001` | Agent lifecycle hook commands in `.claude`/`.gemini`/`.cursor`/`.mcp`/opencode configs (`scan-repo.ts`) |
+| `AIR-CFG-MCP-001` | Executable/remote MCP server configurations in `.mcp.json`/JSON agent configs (`scan-repo.ts`) |
 | `AIR-CFG-TASK-001` | VS Code tasks with `runOptions.runOn: "folderOpen"` (`scan-repo.ts`) |
 | `AIR-CFG-RULE-001` | Cursor rule with `alwaysApply: true` (`scan-repo.ts`) |
 | `AIR-CFG-LARGE-SCRIPT-001` | Large `.github` scripts or agent-referenced local scripts > 1 MB (`scan-repo.ts`) |
 | `AIR-CFG-JSON-001` | Unparseable agent config JSON (`scan-repo.ts`) |
+| `AIR-CFG-BASELINE-NEW` | New agent surface not present in the approved SBOM baseline (high) |
+| `AIR-CFG-BASELINE-CHANGED` | Agent surface content hash changed since the approved baseline (high) |
+| `AIR-CFG-BASELINE-REMOVED` | Agent surface present in baseline but no longer present (low) |
+
+## Config file & rule overrides
+
+`--config <path>` accepts an explicit YAML file (the repo never auto-loads a config from an untrusted target repository). See [`.airlock.example.yaml`](../.airlock.example.yaml).
+
+```yaml
+version: 1
+ignore:
+  - docs/**
+  - path: test/fixtures/**
+    rules: [AIR-PI-001]
+rules:
+  AIR-EX-002: medium
+  AIR-IOC-007: "off"
+maxFileBytes: 5000000
+largeScriptBytes: 1000000
+```
+
+- Ignored paths drop matching findings (all rules if `rules` is omitted, otherwise only listed rule IDs).
+- `rules` overrides severity or disables a rule; unknown rule IDs fail closed with an error.
+- Overrides apply across CLI scans, `fetch`, and MCP server tools.
+- Code-generated detectors (`AIR-HIDDEN-*`, `AIR-CFG-*`, baseline findings) can be ignored by path; only YAML rules can have severity overridden/disabled via `rules` (their IDs are registered so `rules` validation rejects unknown IDs).
+- Baseline and SBOM files: `airlock sbom . --output approved.json` then `airlock scan repo . --baseline approved.json`. Baseline files are explicit inputs; do not trust a baseline committed by an untrusted repository without reviewing its hashes.
 
 ## Contributing a rule
 

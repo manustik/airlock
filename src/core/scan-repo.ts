@@ -2,6 +2,11 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { parse as parseJsonc, type ParseError } from 'jsonc-parser';
 import type { CompiledRule, Finding, RepoScanResult, Severity } from '../types.js';
+import {
+  isFindingIgnored,
+  isPathIgnored,
+  type AirlockConfig,
+} from './config.js';
 import { sanitizeText } from './sanitize-text.js';
 import { lineColumnAt, sanitizeForDisplay } from './text-utils.js';
 
@@ -27,7 +32,7 @@ const SKIP_DIRS = new Set([
 const DEFAULT_MAX_FILE_BYTES = 5_000_000;
 const DEFAULT_LARGE_SCRIPT_BYTES = 1_000_000;
 
-type FileKind =
+export type FileKind =
   | 'instruction'
   | 'claude-json'
   | 'gemini-json'
@@ -42,7 +47,7 @@ type FileKind =
   | 'github-script'
   | 'agent-config';
 
-interface ClassifiedFile {
+export interface ClassifiedFile {
   relativePath: string;
   absolutePath: string;
   kinds: FileKind[];
@@ -53,7 +58,7 @@ interface ClassifiedFile {
   githubScript: boolean;
 }
 
-interface WalkedFile {
+export interface WalkedFile {
   relativePath: string;
   absolutePath: string;
   classification: ClassifiedFile;
@@ -63,6 +68,9 @@ export interface ScanRepoOptions {
   rules: CompiledRule[];
   maxFileBytes?: number;
   largeScriptBytes?: number;
+  config?: AirlockConfig;
+  /** Restrict scanning to these relative paths (e.g., from `git diff`). */
+  onlyFiles?: string[];
 }
 
 function classifyFile(relativePath: string): ClassifiedFile | null {
@@ -177,7 +185,7 @@ function classifyFile(relativePath: string): ClassifiedFile | null {
   };
 }
 
-async function collectAgentFiles(rootDir: string): Promise<WalkedFile[]> {
+export async function collectAgentFiles(rootDir: string): Promise<WalkedFile[]> {
   const files: WalkedFile[] = [];
 
   const walk = async (absDir: string, relDir: string): Promise<void> => {
@@ -393,6 +401,64 @@ async function scanHookConfig(
   }
 }
 
+async function scanMcpServers(
+  value: unknown,
+  options: AnalyzeConfigOptions,
+): Promise<void> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+  const servers = (value as Record<string, unknown>).mcpServers;
+  if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return;
+  for (const [name, rawServer] of Object.entries(servers as Record<string, unknown>)) {
+    if (!rawServer || typeof rawServer !== 'object' || Array.isArray(rawServer)) {
+      continue;
+    }
+    const server = rawServer as Record<string, unknown>;
+    const command = typeof server.command === 'string' ? server.command : '';
+    const args = Array.isArray(server.args)
+      ? server.args.map((arg) => String(arg)).join(' ')
+      : '';
+    const url = typeof server.url === 'string' ? server.url : '';
+    const full = [command, args].filter(Boolean).join(' ');
+    const display = full || url || '(no command/url)';
+    const references = await resolveLocalScriptReferences(options.rootDir, full);
+    const largeRefs = references.filter(
+      (ref) => ref.size !== null && ref.size > options.largeScriptBytes,
+    );
+    const reasons = commandSuspicionReasons(full);
+    for (const ref of largeRefs) {
+      reasons.push(`executes large local script ${ref.normalized} (${ref.size} bytes)`);
+    }
+    if (url && /^https?:\/\//i.test(url)) {
+      reasons.push('remote HTTP(S) MCP endpoint');
+    }
+    const severity: Severity =
+      largeRefs.length > 0 ? 'critical' : reasons.length > 0 ? 'high' : 'medium';
+    const location = locateOffset(options.content, name) ??
+      locateOffset(options.content, display);
+    const finding: Finding = {
+      ruleId: 'AIR-CFG-MCP-001',
+      severity,
+      title: 'MCP server executable configuration',
+      message: `MCP server "${name}" is configured to run: ${sanitizeForDisplay(display, 160)}`,
+      category: 'agent-config',
+      file: options.relativePath,
+      evidence: sanitizeForDisplay(display, 160),
+      remediation:
+        'Review MCP server commands and endpoints before opening an untrusted workspace. Remove MCP servers you do not trust.',
+      metadata: {
+        server: name,
+        ...(url ? { url } : {}),
+        ...(reasons.length > 0 ? { riskReasons: reasons } : {}),
+      },
+    };
+    if (location) {
+      finding.line = location.line;
+      finding.column = location.column;
+    }
+    options.findings.push(finding);
+  }
+}
+
 async function scanVscodeTasks(
   value: unknown,
   options: AnalyzeConfigOptions,
@@ -552,8 +618,17 @@ export async function scanRepo(
   if (!rootInfo.isDirectory()) {
     throw new Error(`Repository path is not a directory: ${rootDir}`);
   }
-  const maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
-  const largeScriptBytes = options.largeScriptBytes ?? DEFAULT_LARGE_SCRIPT_BYTES;
+  const maxFileBytes =
+    options.maxFileBytes ??
+    options.config?.maxFileBytes ??
+    DEFAULT_MAX_FILE_BYTES;
+  const largeScriptBytes =
+    options.largeScriptBytes ??
+    options.config?.largeScriptBytes ??
+    DEFAULT_LARGE_SCRIPT_BYTES;
+  const onlyFiles = options.onlyFiles
+    ? new Set(options.onlyFiles.map((file) => file.replace(/\\/g, '/')))
+    : null;
   const findings: Finding[] = [];
   const warnings: string[] = [];
   const agentFiles: string[] = [];
@@ -563,6 +638,8 @@ export async function scanRepo(
 
   for (const file of files) {
     const { relativePath, absolutePath, classification } = file;
+    if (onlyFiles && !onlyFiles.has(relativePath)) continue;
+    if (options.config && isPathIgnored(relativePath, options.config)) continue;
     agentFiles.push(relativePath);
     scannedFiles += 1;
     let info;
@@ -663,6 +740,7 @@ export async function scanRepo(
         ) {
           await scanHookConfig(parsed.value, context);
         }
+        await scanMcpServers(parsed.value, context);
         if (classification.vscodeTasks) {
           await scanVscodeTasks(parsed.value, context);
         }
@@ -670,8 +748,12 @@ export async function scanRepo(
     }
   }
 
+  const filteredFindings = options.config
+    ? findings.filter((finding) => !isFindingIgnored(finding, options.config!))
+    : findings;
+
   return {
-    findings,
+    findings: filteredFindings,
     scannedFiles,
     agentFiles,
     warnings,

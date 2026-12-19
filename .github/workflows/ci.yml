@@ -55,3 +55,7 @@ jobs:
           node dist/cli.js --version
           node dist/cli.js --help
           node dist/cli.js scan repo . --fail-on high
+          node dist/cli.js sbom . > /dev/null
+          node dist/cli.js run --repo test/fixtures --agent custom --command echo --dry-run --image node:22-alpine --state-dir "$RUNNER_TEMP/airlock-state" > /dev/null
+          AUDIT_FILE="$(find "$RUNNER_TEMP/airlock-state" -name audit.jsonl | head -n 1)"
+          node dist/cli.js audit verify "$AUDIT_FILE"

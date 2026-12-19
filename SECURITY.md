@@ -4,7 +4,8 @@
 
 | Version | Supported |
 | --- | --- |
-| 0.1.x (current MVP) | ✅ |
+| 0.2.x (current MVP) | ✅ |
+| 0.1.x | Best effort / upgrade recommended |
 | Older / unpublished forks | ❌ |
 
 Airlock is a security tool, and we take reports about Airlock itself seriously.
@@ -34,6 +35,7 @@ In scope:
 - Repository scanner bypasses (hooks/tasks/rules/large scripts missed or misclassified).
 - MCP server vulnerabilities (e.g., attacker content escaping the untrusted envelope or leaking evidence into trusted summaries).
 - Rule-loading bugs, path traversal, or unsafe behavior in CLI/library code.
+- Safe Runner sandbox/egress proxy/git guard/audit log vulnerabilities (e.g., network or filesystem isolation bypass, allowlist bypass, private-IP proxy bypass, push guard bypass, audit chain tampering, secret leakage in plans/audit/logs).
 - Vulnerabilities in our default fixtures/CI configuration and published package contents.
 
 Out of scope / known limitations (see README):
@@ -65,6 +67,15 @@ Out of scope / known limitations (see README):
 - A **base-branch security guard** (`.github/workflows/security-guard.yml`, required status check `security-guard`) runs with `workflow_run` from the protected default branch after `CI` finishes on a pull request, so a PR cannot change the guard for itself. It never checks out or executes pull request code, has no third-party actions and no repository secrets; it uses the API with read-only permissions (plus `checks: write` only to publish its own `security-guard` check run on the PR head commit). It reads the PR's changed file list and labels and fails if the PR touches `.github/**`, `scripts/**`, `rules/**`, `src/**`, `test/**`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.json`, `vitest.config.ts`, `SECURITY.md`, `RELEASING.md` or `.npmrc` until the maintainer has reviewed those changes and added the `security-approved` label. External contributors cannot add labels. After adding the label, the maintainer re-runs the Security guard workflow (`gh run rerun <run-id>`) to publish the passing check.
 - Dependency audit (`pnpm audit --audit-level=high`) runs in CI, and Dependabot PRs need the same review and checks as any other change.
 - No workflow publishes to npm or pushes release artifacts. Releases are published manually by the maintainer from a reviewed `main` with npm 2FA; there is no `NPM_TOKEN` in CI.
+
+### Safe Runner (v0.2.0)
+
+- Workspace copies exclude secret-like paths (`.env*` except examples, `.ssh`, `.aws`, `.npmrc`, `.netrc`, `.git-credentials`, private keys) and are not mounted back into the host.
+- No host home, SSH keys, cloud credentials, Docker socket, or agent configs are mounted; only explicit `--env NAME` passthrough values are provided and are redacted from plans/audit.
+- Default network is `none`; `--allow-domain` uses an internal Docker network with an allowlisted forward proxy sidecar that blocks private/reserved IP targets and DNS answers. `--allow-network` is an explicit unsafe opt-in.
+- The git wrapper blocks push/remote changes unless explicitly allowed via `--allow-push`/`--allow-remote`; audit logs are hash-chained and verifiable with `airlock audit verify`.
+- Known limitations are documented in `README.md` and `docs/safe-runner.md` (PATH-wrapper git guard can be bypassed by invoking `/usr/bin/git` directly if network is explicitly opened; no scoped token broker or interactive approval UI yet; no TLS body DLP; container isolation depends on Docker/rootless Podman and host kernel).
+- DevOps hygiene: `pnpm audit --audit-level=high` runs in CI; agent images must not bake host credentials or tokens; build images from reviewed `docker/agent.Dockerfile` templates and pin agent CLI versions.
 
 ### Limits of in-repo CI
 

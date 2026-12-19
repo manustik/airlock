@@ -35,9 +35,14 @@ Useful commands:
 pnpm dev -- scan email test/fixtures/email-hidden.eml
 pnpm dev -- scan url https://example.com
 pnpm dev -- scan repo .
+pnpm dev -- sbom .
+pnpm dev -- run --repo . --agent custom --command echo --agent-arg hello --image node:22-alpine --dry-run
+pnpm dev -- audit verify ~/.airlock/runs/<run-id>/audit.jsonl
 pnpm dev -- mcp
 pnpm test:watch
 ```
+
+Safe Runner/egress proxy changes: tests cover workspace quarantine, sandbox argument planning, git guard wrapper, proxy allow/deny logic, and audit chain verification. If Docker or rootless Podman is available, also run a manual end-to-end sandbox/proxy test as described in [`docs/safe-runner.md`](docs/safe-runner.md#manual-integration-test) before opening a PR.
 
 ## Code style
 
@@ -76,6 +81,7 @@ Avoid catastrophic regex backtracking: bound whitespace quantifiers and test rul
 - Pull requests touching `.github/**`, `scripts/**`, `rules/**`, `src/**`, `test/**`, dependency manifests/lockfiles, `SECURITY.md`, `RELEASING.md`, or config files are guarded by the `security-guard` check. After the maintainer reviews those sensitive changes, they add the `security-approved` label and re-run the Security guard workflow; this is expected, not a failure of your PR.
 - Maintainers review security-sensitive changes carefully; expect follow-up questions.
 - Do not add npm lifecycle scripts (`preinstall`, `install`, `postinstall`, `prepare`, `prepack`, etc.); `pnpm verify:publish-safety` must pass. See [`RELEASING.md`](RELEASING.md).
+- The package is scoped as `@manustik/airlock`; the CLI binary remains `airlock`.
 
 ## Security issues
 

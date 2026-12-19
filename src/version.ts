@@ -1,2 +1,2 @@
 export const TOOL_NAME = 'airlock';
-export const TOOL_VERSION = '0.1.0';
+export const TOOL_VERSION = '0.2.0';

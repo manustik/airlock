@@ -1,6 +1,6 @@
 # Airlock development objectives
 
-**Status:** living document · **Last updated:** 2026-12-18 · **Current release:** v0.1.0
+**Status:** living document · **Last updated:** 2026-12-19 · **Current release:** v0.2.0
 
 This document turns the threats analyzed in [`docs/architecture.md`](architecture.md#background) into concrete, testable development objectives for the Airlock open-source project.
 
@@ -24,13 +24,28 @@ Airlock should be the open, local-first security harness that any developer can 
 4. A new attack vector from public research can be turned into a tested detection rule/fixture in the community repository quickly and with low false-positive noise.
 5. Users can see exactly what content and actions were consumed or attempted (audit trail) and remediate incidents from documented runbooks.
 
-## Current baseline — v0.1.0 (shipped)
+## Current baseline — v0.2.0 (shipped 2026-12-19)
 
-- **Context Firewall:** HTML/email/URL/text sanitizers; hidden DOM/CSS/comments/attributes/CSS-class detection; hidden Unicode; suspicious Base64 detection/redaction; untrusted-content envelope; 21 YAML detection/IOC rules; high/critical match redaction.
-- **Repository preflight:** agent config scanner for Claude/Gemini/Cursor/VS Code/MCP/opencode/instructions; hook/task/always-on-rule/large-script detectors; known AI Hulud, Unit 42, and GitLab hidden-context IOCs; text/JSON/Markdown/SARIF output.
-- **SSRF-safe URL fetcher:** private/reserved IP, localhost, credential, protocol, size, redirect, and content-type protections.
-- **MCP server:** `safe_fetch`, `read_email`, `sanitize_text`, `scan_repo` with trusted metadata-only finding summaries.
-- **Quality baseline:** Vitest tests with attack-derived fixtures, CI (typecheck/test/build/self-scan), security policy, contributing guide, issue/PR templates, Dependabot, CODEOWNERS.
+v0.1.0 (2026-12-18) shipped the Context Firewall, repository preflight scanner, MCP server, 21 YAML rules, tests/fixtures and the security/CI baseline.
+
+v0.2.0 adds:
+
+- **Safe Runner MVP:** `airlock run` with Docker/Podman sandbox (host UID/GID, read-only rootfs, cap-drop ALL, no-new-privileges, PID/memory/CPU limits, fresh home, workspace copy), hook lockdown/quarantine for untrusted profile, secret-file exclusion, default network none, allowlisted egress proxy sidecar (`--allow-domain`, HTTP/CONNECT, private/reserved IP blocking, allow/deny logs), git guard wrapper (`--allow-push` + `--allow-remote`, force/mirror/tags/delete blocked, remote add blocked), explicit env passthrough only with redaction, hash-chained audit log (`airlock audit show|verify`), `--dry-run`.
+- **Agent SBOM & baseline pinning:** `airlock sbom`, `scan repo --baseline`, `scan repo --diff`, SARIF partial fingerprints.
+- **Context Firewall hardening:** encoded payload detection/redaction (hex, JS hex/unicode escapes, URL percent, HTML numeric entities), explicit `--config` YAML (ignores/severity overrides/limits; no auto-loading from untrusted repos), MCP server config detection, robustness/ReDoS and proxy/git-guard tests (45 tests), dependency removal/hardening.
+- **Repository governance:** `v0.1.0` GitHub Release/tag, protected `main` ruleset + tag ruleset with required `check` and `security-guard` checks, `security-approved` label, vulnerable dependency cleanup (`pnpm audit` clean), publish-safety guard, `docs/safe-runner.md`, `docker/agent.Dockerfile`, updated SECURITY/RELEASING/CONTRIBUTING/CHANGELOG.
+
+### Implementation status by objective
+
+| Objective | Status at v0.2.0 |
+| --- | --- |
+| O1 Context Firewall hardening | **In progress / partial:** encodings, config, MCP detection, robustness tests, SARIF fingerprints done; headless DOM visibility diff, pinned-IP fetch connection, attachment/PDF scanning, broader corpus benchmark remain |
+| O2 Repository Preflight & Agent SBOM | **Mostly done:** SBOM, baseline, `--diff`, MCP server detection, SARIF fingerprints done; plugin/skill/Sigstore scanning, config change watcher, GitHub Action wrapper remain |
+| O3 Safe Runner | **MVP shipped / partial:** sandbox, quarantine/hook lockdown, network none, allowlisted proxy, git guard, audit, env redaction, dry-run, secret exclusion done; scoped token broker, interactive approvals/TUI, lethal-trifecta policy, pinned trusted configs, GUI watcher, gVisor/microVM drivers remain |
+| O4 Detection & response | Planned (incident scanner, ML classifier, signed rule feed, plugin/skill scanner) |
+| O5 Email & attachments | Planned (connectors, PDF/Office/image/OCR attachments, privacy controls) |
+| O6 Ecosystem & distribution | Partial (docs, releases, CI, scoped package name ready; npm publish pending maintainer login/2FA, Docker/Homebrew/Action/GUI integrations pending) |
+| O7 Community & governance | **Active:** CI, security guard, docs, templates, labels, release v0.1.0; milestone board/epics/issues and npm release to finish |
 
 ---
 
@@ -229,10 +244,9 @@ Airlock should be the open, local-first security harness that any developer can 
 | Milestone | Target | Primary objectives |
 | --- | --- | --- |
 | **v0.1.0** — shipped 2026-12-18 | Done | Context Firewall MVP, repository preflight, MCP server, CI/community baseline |
-| **v0.1.x** — hardening | Short term | O1 (DOM diff, encodings, config/corpus, SSRF hardening), O7 |
-| **v0.2.0-alpha** — Safe Runner prototype | Next | O3.1 sandbox, O3.2 hook lockdown, O3.4 git guard/token broker |
-| **v0.2.0** — Safe Runner + Agent SBOM | Next major | O2, O3 complete with approvals/audit/adapters, docs/tests |
-| **v0.3.0** — Detection & response | Following | O4, O5, O6 (initial packaging/integrations), O7 |
+| **v0.2.0** — shipped 2026-12-19 | Done (MVP) | Safe Runner MVP (sandbox, quarantine/hook lockdown, allowlisted egress proxy, git guard, audit), Agent SBOM/baseline/`--diff`, encoded payload defense, config, MCP detection, governance hardening |
+| **v0.2.x** — hardening | Next | O1 DOM visibility diff + pinned-IP fetch + corpus benchmark; O2 plugin/skill/Sigstore scanner + config watcher + GitHub Action; O3 token broker + interactive approvals/TUI + trusted config pinning + gVisor driver |
+| **v0.3.0** — Detection & response | Following | O4 incident scanner/ML/signed rules, O5 email attachments/connectors, O6 packaging/integrations, O7 |
 | **v1.0.0** — production-ready | After security review | Stable CLI/library/MCP schemas, documented security review, cross-platform support, multiple agent adapters, signed rules, published packages |
 
 ## Prioritization & sequencing

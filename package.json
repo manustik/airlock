@@ -1,7 +1,7 @@
 {
-  "name": "airlock",
-  "version": "0.1.0",
-  "description": "Open-source zero-trust security harness for AI coding agents: sanitize untrusted context, scan agent configs, and contain actions.",
+  "name": "@manustik/airlock",
+  "version": "0.2.0",
+  "description": "Open-source zero-trust security harness for AI coding agents: sanitize untrusted context, scan agent configs, and run agents in hardened sandboxes.",
   "license": "Apache-2.0",
   "type": "module",
   "bin": {

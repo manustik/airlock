@@ -1,19 +1,31 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { Command } from 'commander';
 import type {
   CompiledRule,
+  Finding,
   OutputFormat,
   ScanReport,
   Severity,
 } from './types.js';
+import {
+  applyRuleOverrides,
+  emptyConfig,
+  isFindingIgnored,
+  loadConfig,
+  type AirlockConfig,
+} from './core/config.js';
 import {
   createReport,
   formatHumanReport,
   formatReport,
   meetsThreshold,
 } from './core/report.js';
+import {
+  readAuditLog,
+  verifyAuditLog,
+} from './core/audit.js';
 import { loadRules } from './core/rules.js';
 import { scanRepo } from './core/scan-repo.js';
 import {
@@ -29,6 +41,18 @@ import {
   fetchUrlSanitized,
 } from './core/fetch-url.js';
 import { wrapUntrustedContent } from './core/envelope.js';
+import {
+  createBaselineFindings,
+  diffAgainstBaseline,
+  generateAgentSbom,
+  getGitChangedFiles,
+  readBaselineFile,
+} from './core/sbom.js';
+import {
+  runAgent,
+  type ContainerRuntimePreference,
+  type RunProfile,
+} from './core/runner.js';
 import { formatFindingsForModel } from './core/summary.js';
 import { TOOL_VERSION } from './version.js';
 import { runMcpServer } from './mcp/server.js';
@@ -47,6 +71,12 @@ interface CommonScanOptions {
   format: string;
   failOn: string;
   rules: string[];
+  config?: string;
+}
+
+interface RulesOptions {
+  rules?: string[];
+  config?: string;
 }
 
 function parseFormat(value: string): OutputFormat {
@@ -71,8 +101,18 @@ function collectOption(value: string, previous: string[] = []): string[] {
   return [...previous, value];
 }
 
-async function loadRulesFromOptions(options: CommonScanOptions): Promise<CompiledRule[]> {
+async function loadRulesFromOptions(
+  options: RulesOptions,
+): Promise<CompiledRule[]> {
   return loadRules({ extraPaths: options.rules ?? [] });
+}
+
+async function resolveRulesAndConfig(
+  options: RulesOptions,
+): Promise<{ rules: CompiledRule[]; config: AirlockConfig }> {
+  const config = options.config ? await loadConfig(options.config) : emptyConfig();
+  const loaded = await loadRulesFromOptions(options);
+  return { rules: applyRuleOverrides(loaded, config.rules), config };
 }
 
 function outputReport(
@@ -102,41 +142,83 @@ async function readInputFileOrStdin(filePath: string): Promise<string> {
   return readFile(filePath, 'utf8');
 }
 
+function quoteArg(arg: string): string {
+  if (/^[A-Za-z0-9_./:@%+=,-]+$/.test(arg)) return arg;
+  return `'${arg.replace(/'/g, `'\\''`)}'`;
+}
+
+function validateRunProfile(value: string): RunProfile {
+  if (value !== 'untrusted' && value !== 'trusted') {
+    throw new Error(
+      `Invalid --profile "${value}". Expected "untrusted" or "trusted".`,
+    );
+  }
+  return value;
+}
+
+function validateRuntime(value: string): ContainerRuntimePreference {
+  if (value !== 'auto' && value !== 'docker' && value !== 'podman') {
+    throw new Error(
+      `Invalid --runtime "${value}". Expected "auto", "docker" or "podman".`,
+    );
+  }
+  return value;
+}
+
 async function main(): Promise<void> {
   const program = new Command();
   program
     .name('airlock')
     .description(
-      'Zero-trust security harness for AI agents: sanitize untrusted context, scan agent configs, and expose safe MCP tools.',
+      'Zero-trust security harness for AI agents: sanitize untrusted context, scan agent configs, expose safe MCP tools, and run agents in isolated sandboxes.',
     )
     .version(TOOL_VERSION, '-V, --version');
 
+  const configOption = [
+    '--config <path>',
+    'Explicit Airlock config YAML for rule overrides/ignores/limits (untrusted repo configs are never auto-loaded)',
+  ] as const;
+
   const scan = program
     .command('scan')
-    .description('Scan untrusted content or repositories for prompt injection and agent malware');
+    .description(
+      'Scan untrusted content or repositories for prompt injection and agent malware',
+    );
 
   scan
     .command('repo [path]')
-    .description('Scan a repository for dangerous agent configs, hooks, tasks, hidden content, and IOCs')
+    .description(
+      'Scan a repository for dangerous agent configs, hooks, tasks, hidden content, and IOCs',
+    )
     .option('--format <format>', 'Output format: text, json, sarif, markdown', 'text')
     .option('--fail-on <severity>', 'Exit 1 if findings reach this severity (or never)', 'high')
     .option('--rules <path>', 'Additional rule file or directory (repeatable)', collectOption, [])
+    .option(...configOption)
     .option('--max-file-bytes <bytes>', 'Skip content scan for files larger than this many bytes', (value: string) => Number(value))
     .option('--large-script-bytes <bytes>', 'Size threshold for suspicious scripts', (value: string) => Number(value))
+    .option('--baseline <file>', 'Compare agent surfaces against an approved SBOM baseline JSON')
+    .option('--diff <range>', 'Scan only agent files changed in a git revision range (e.g. origin/main...HEAD)')
     .action(
       async (
         repoPath: string | undefined,
         options: CommonScanOptions & {
           maxFileBytes?: number;
           largeScriptBytes?: number;
+          baseline?: string;
+          diff?: string;
         },
       ) => {
         const format = parseFormat(options.format);
         const failOn = parseFailOn(options.failOn);
-        const rules = await loadRulesFromOptions(options);
+        const { rules, config } = await resolveRulesAndConfig(options);
         const root = repoPath ?? '.';
+        const onlyFiles = options.diff
+          ? await getGitChangedFiles(root, options.diff)
+          : undefined;
         const result = await scanRepo(root, {
           rules,
+          config,
+          ...(onlyFiles ? { onlyFiles } : {}),
           ...(Number.isFinite(options.maxFileBytes)
             ? { maxFileBytes: options.maxFileBytes }
             : {}),
@@ -144,9 +226,20 @@ async function main(): Promise<void> {
             ? { largeScriptBytes: options.largeScriptBytes }
             : {}),
         });
+        const extraFindings: Finding[] = [];
+        if (options.baseline) {
+          const previous = await readBaselineFile(options.baseline);
+          const current = await generateAgentSbom(root);
+          const diff = diffAgainstBaseline(current, previous);
+          extraFindings.push(
+            ...createBaselineFindings(diff).filter(
+              (finding) => !isFindingIgnored(finding, config),
+            ),
+          );
+        }
         const report = createReport({
           target: { kind: 'repo', value: root },
-          findings: result.findings,
+          findings: [...result.findings, ...extraFindings],
           stats: {
             scannedFiles: result.scannedFiles,
             agentFiles: result.agentFiles,
@@ -163,12 +256,13 @@ async function main(): Promise<void> {
     .option('--format <format>', 'Output format: text, json, sarif, markdown', 'text')
     .option('--fail-on <severity>', 'Exit 1 if findings reach this severity (or never)', 'high')
     .option('--rules <path>', 'Additional rule file or directory (repeatable)', collectOption, [])
+    .option(...configOption)
     .option('--content', 'Include the sanitized content wrapped as untrusted data', false)
     .action(
       async (file: string, options: CommonScanOptions & { content: boolean }) => {
         const format = parseFormat(options.format);
         const failOn = parseFailOn(options.failOn);
-        const rules = await loadRulesFromOptions(options);
+        const { rules } = await resolveRulesAndConfig(options);
         const raw = await readInputFileOrStdin(file);
         const source = file === '-' ? 'stdin' : file;
         const sha256 = emailRawSha256(raw);
@@ -197,12 +291,13 @@ async function main(): Promise<void> {
     .option('--format <format>', 'Output format: text, json, sarif, markdown', 'text')
     .option('--fail-on <severity>', 'Exit 1 if findings reach this severity (or never)', 'high')
     .option('--rules <path>', 'Additional rule file or directory (repeatable)', collectOption, [])
+    .option(...configOption)
     .option('--content', 'Include the sanitized visible content', false)
     .action(
       async (url: string, options: CommonScanOptions & { content: boolean }) => {
         const format = parseFormat(options.format);
         const failOn = parseFailOn(options.failOn);
-        const rules = await loadRulesFromOptions(options);
+        const { rules } = await resolveRulesAndConfig(options);
         const result = await fetchUrlSanitized(url, { rules });
         const envelope = options.content
           ? buildUrlUntrustedContent(result)
@@ -233,12 +328,16 @@ async function main(): Promise<void> {
     .option('--format <format>', 'Output format: text, json, sarif, markdown', 'text')
     .option('--fail-on <severity>', 'Exit 1 if findings reach this severity (or never)', 'high')
     .option('--rules <path>', 'Additional rule file or directory (repeatable)', collectOption, [])
+    .option(...configOption)
     .option('--content', 'Include the sanitized text wrapped as untrusted data', false)
     .action(
-      async (file: string | undefined, options: CommonScanOptions & { content: boolean }) => {
+      async (
+        file: string | undefined,
+        options: CommonScanOptions & { content: boolean },
+      ) => {
         const format = parseFormat(options.format);
         const failOn = parseFailOn(options.failOn);
-        const rules = await loadRulesFromOptions(options);
+        const { rules } = await resolveRulesAndConfig(options);
         const source = file ?? '-';
         const input = await readInputFileOrStdin(source);
         const sha256 = createHash('sha256').update(input).digest('hex');
@@ -267,22 +366,39 @@ async function main(): Promise<void> {
     );
 
   program
+    .command('sbom [path]')
+    .description(
+      'Generate an Agent SBOM JSON inventory of agent configs/instructions/scripts with paths, kinds, sizes, and SHA-256 hashes',
+    )
+    .option('--output <file>', 'Write SBOM JSON to a file instead of stdout')
+    .action(async (repoPath: string | undefined, options: { output?: string }) => {
+      const root = repoPath ?? '.';
+      const sbom = await generateAgentSbom(root);
+      const json = `${JSON.stringify(sbom, null, 2)}\n`;
+      if (options.output) {
+        await writeFile(options.output, json, 'utf8');
+        process.stderr.write(
+          `Airlock Agent SBOM written to ${options.output} (${sbom.entries.length} entries). Review it before trusting as a baseline.\n`,
+        );
+      } else {
+        process.stdout.write(json);
+      }
+    });
+
+  program
     .command('fetch <url>')
     .description('Fetch a URL and print sanitized visible content wrapped as untrusted data')
     .option('--json', 'Print JSON including report, findings, and wrapped content', false)
     .option('--rules <path>', 'Additional rule file or directory (repeatable)', collectOption, [])
+    .option(...configOption)
     .option('--fail-on <severity>', 'Exit 1 if findings reach this severity (or never)', 'never')
     .action(
       async (
         url: string,
-        options: { json: boolean; rules: string[]; failOn: string },
+        options: { json: boolean; rules: string[]; failOn: string; config?: string },
       ) => {
         const failOn = parseFailOn(options.failOn);
-        const rules = await loadRulesFromOptions({
-          rules: options.rules,
-          format: 'text',
-          failOn: options.failOn,
-        });
+        const { rules } = await resolveRulesAndConfig(options);
         const result = await fetchUrlSanitized(url, { rules });
         const envelope = buildUrlUntrustedContent(result);
         if (options.json) {
@@ -300,20 +416,184 @@ async function main(): Promise<void> {
           process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
         } else {
           process.stdout.write(envelope);
-          process.stderr.write(
-            `${formatFindingsForModel(result.findings)}\n`,
-          );
+          process.stderr.write(`${formatFindingsForModel(result.findings)}\n`);
         }
         process.exitCode = meetsThreshold(result.findings, failOn) ? 1 : 0;
       },
     );
 
   program
+    .command('run')
+    .description(
+      'Run an AI coding agent inside a hardened sandbox (rootless Docker/Podman) with hook lockdown, no host credentials, no network by default, git guard, and audit log',
+    )
+    .option('--repo <path>', 'Repository to copy into the sandbox', '.')
+    .option(
+      '--agent <name>',
+      'Agent name: claude, codex, gemini, cursor, opencode, aider, or custom (with --command)',
+      'claude',
+    )
+    .option('--command <executable>', 'Executable to run in the container (overrides --agent mapping)')
+    .option('--agent-arg <arg>', 'Argument passed to the agent command (repeatable)', collectOption, [])
+    .option(
+      '--image <image>',
+      'Container image containing the agent CLI and git at /usr/bin/git',
+      'airlock-agent:latest',
+    )
+    .option('--profile <profile>', 'Security profile: untrusted or trusted', 'untrusted')
+    .option('--runtime <runtime>', 'Container runtime: auto, docker or podman', 'auto')
+    .option('--state-dir <path>', 'Directory for run workspaces, quarantine and audit logs (outside repo)')
+    .option('--dry-run', 'Prepare workspace/quarantine/audit and print sandbox plan without executing', false)
+    .option('--allow-push', 'Allow git push inside the sandbox to allowlisted remotes only', false)
+    .option('--allow-remote <prefix>', 'Allowed git remote URL prefix (repeatable)', collectOption, [])
+    .option(
+      '--allow-domain <domain>',
+      'Allowed egress domain via allowlisted proxy sidecar (repeatable; supports *.example.com and host:port)',
+      collectOption,
+      [],
+    )
+    .option('--proxy-image <image>', 'Proxy sidecar image with Node.js', 'node:22-alpine')
+    .option('--allow-network', 'Disable network isolation (NOT recommended; opt-in)', false)
+    .option('--env <name>', 'Pass a host environment variable into the sandbox (name only; repeatable)', collectOption, [])
+    .option('--memory <limit>', 'Container memory limit', '2g')
+    .option('--cpus <count>', 'Container CPU limit', '2')
+    .option('--pids-limit <count>', 'Container PID limit', (value: string) => Number(value))
+    .action(
+      async (options: {
+        repo: string;
+        agent: string;
+        command?: string;
+        agentArg: string[];
+        image: string;
+        profile: string;
+        runtime: string;
+        stateDir?: string;
+        dryRun: boolean;
+        allowPush: boolean;
+        allowRemote: string[];
+        allowDomain: string[];
+        proxyImage: string;
+        allowNetwork: boolean;
+        env: string[];
+        memory: string;
+        cpus: string;
+        pidsLimit?: number;
+      }) => {
+        const profile = validateRunProfile(options.profile);
+        const runtime = validateRuntime(options.runtime);
+        const result = await runAgent({
+          repoPath: options.repo,
+          agent: options.agent,
+          ...(options.command ? { command: options.command } : {}),
+          agentArgs: options.agentArg,
+          image: options.image,
+          profile,
+          runtime,
+          ...(options.stateDir ? { stateDir: options.stateDir } : {}),
+          dryRun: options.dryRun,
+          allowPush: options.allowPush,
+          allowedRemotes: options.allowRemote,
+          allowedDomains: options.allowDomain,
+          proxyImage: options.proxyImage,
+          allowNetwork: options.allowNetwork,
+          envPassthrough: options.env,
+          memory: options.memory,
+          cpus: options.cpus,
+          ...(Number.isFinite(options.pidsLimit)
+            ? { pidsLimit: options.pidsLimit }
+            : {}),
+        });
+        const { plan } = result;
+        if (options.dryRun) {
+          const lines = [
+            'Airlock sandbox plan (dry-run, not executed)',
+            `  Run ID:        ${plan.runId}`,
+            `  Agent:         ${plan.agent}`,
+            `  Profile:       ${plan.profile}`,
+            `  Runtime:       ${plan.runtime}`,
+            `  Image:         ${plan.image}`,
+            `  Network:       ${plan.network}${plan.allowedDomains.length ? ` (allow: ${plan.allowedDomains.join(', ')}; proxy image: ${plan.proxyImage}; network: ${plan.internalNetworkName})` : ''}`,
+            `  Workspace:     ${plan.workspaceDir}`,
+            `  Quarantine:    ${plan.quarantineDir} (${plan.quarantine.length} file(s))`,
+            `  Audit log:     ${plan.auditPath}`,
+            ...(plan.egressLogPath ? [`  Egress log:    ${plan.egressLogPath}`] : []),
+            `  Allow push:    ${plan.allowPush}${plan.allowedRemotes.length ? ` (${plan.allowedRemotes.join(', ')})` : ''}`,
+            `  Env passed:    ${plan.envNames.length ? plan.envNames.join(', ') : '(none)'}`,
+            `  Command:       ${[plan.runtime, ...plan.runtimeArgs].map(quoteArg).join(' ')}`,
+          ];
+          if (plan.warnings.length > 0) {
+            lines.push('  Warnings:');
+            for (const warning of plan.warnings) lines.push(`    - ${warning}`);
+          }
+          process.stdout.write(`${lines.join('\n')}\n`);
+        } else {
+          process.stderr.write(
+            `airlock run ${plan.runId}: ${plan.profile} profile · network=${plan.network} · workspace=${plan.workspaceDir} · audit=${plan.auditPath}\n`,
+          );
+          for (const warning of plan.warnings) {
+            process.stderr.write(`airlock warning: ${warning}\n`);
+          }
+          process.stderr.write(
+            `airlock run finished with exit code ${result.exitCode}; workspace kept at ${plan.workspaceDir}\n`,
+          );
+        }
+        process.exitCode = result.exitCode;
+      },
+    );
+
+  const audit = program
+    .command('audit')
+    .description('Inspect or verify hash-chained Airlock run audit logs');
+
+  audit
+    .command('verify <file>')
+    .description('Verify the hash chain and sequence of an audit log')
+    .option('--json', 'Print JSON result', false)
+    .action(async (file: string, options: { json: boolean }) => {
+      const events = await readAuditLog(file);
+      const verification = verifyAuditLog(events);
+      if (options.json) {
+        process.stdout.write(`${JSON.stringify(verification, null, 2)}\n`);
+      } else if (verification.valid) {
+        process.stdout.write(
+          `Audit log valid: ${verification.events} event(s), hash chain intact.\n`,
+        );
+      } else {
+        process.stdout.write(
+          `Audit log INVALID: ${verification.events} event(s), errors:\n${verification.errors
+            .map((error) => `- ${error}`)
+            .join('\n')}\n`,
+        );
+      }
+      process.exitCode = verification.valid ? 0 : 1;
+    });
+
+  audit
+    .command('show <file>')
+    .description('Show events from an audit log')
+    .option('--json', 'Print raw JSON events', false)
+    .action(async (file: string, options: { json: boolean }) => {
+      const events = await readAuditLog(file);
+      if (options.json) {
+        process.stdout.write(`${JSON.stringify(events, null, 2)}\n`);
+        return;
+      }
+      for (const event of events) {
+        process.stdout.write(
+          `#${event.seq} ${event.timestamp} ${event.type} ${JSON.stringify(event.data)}\n`,
+        );
+      }
+    });
+
+  program
     .command('mcp')
-    .description('Run the Airlock MCP server over stdio (safe_fetch, read_email, sanitize_text, scan_repo)')
+    .description(
+      'Run the Airlock MCP server over stdio (safe_fetch, read_email, sanitize_text, scan_repo)',
+    )
     .option('--rules <path>', 'Additional rule file or directory (repeatable)', collectOption, [])
-    .action(async (options: { rules: string[] }) => {
-      const rules = await loadRules({ extraPaths: options.rules ?? [] });
+    .option(...configOption)
+    .action(async (options: { rules: string[]; config?: string }) => {
+      const { rules } = await resolveRulesAndConfig(options);
       await runMcpServer({ rules });
     });
 

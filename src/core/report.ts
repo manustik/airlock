@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import pc from 'picocolors';
 import type {
   Finding,
@@ -260,10 +261,25 @@ export function formatSarifReport(report: ScanReport): string {
   }));
 
   const results = report.findings.map((finding) => {
+    const fingerprint = createHash('sha256')
+      .update(
+        [
+          finding.ruleId,
+          finding.file ?? '',
+          finding.line ?? '',
+          finding.column ?? '',
+          finding.title,
+        ].join('|'),
+      )
+      .digest('hex')
+      .slice(0, 32);
     const result: Record<string, unknown> = {
       ruleId: finding.ruleId,
       level: sarifLevel(finding.severity),
       message: { text: `${finding.title}: ${finding.message}` },
+      partialFingerprints: {
+        'airlockFingerprint/v1': fingerprint,
+      },
       properties: {
         severity: finding.severity,
         category: finding.category,
