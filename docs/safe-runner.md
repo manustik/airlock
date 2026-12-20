@@ -50,6 +50,8 @@ Provide an image containing your agent CLI and `git` at `/usr/bin/git`. See [`do
 
 - Keeps project agent configs/instructions in the workspace copy (still inside the hardened sandbox, network none by default, no host credentials).
 - Still excludes secret-like paths and disables workspace git hooks.
+- **Config pinning:** pass `--trusted-baseline <approved-sbom.json>` to require the current agent surfaces to match a reviewed Agent SBOM hash set (`airlock sbom . --output approved-sbom.json`). Added, changed or removed surfaces fail closed before the agent starts, and the check is recorded in `audit.jsonl` as `trusted_baseline_checked`.
+- **Session watcher:** while the trusted session runs, Airlock polls agent surfaces in the workspace and stops the session with exit code 1 if a config/instruction file changes, recording `trusted_config_changed` in the audit log. Without `--trusted-baseline`, a warning notes that project configs are not pinned.
 
 ## Network isolation & egress allowlist
 
@@ -105,7 +107,7 @@ Layout (`--state-dir` overrides `~/.airlock`, which must be outside the reposito
     egress.log       # proxy allow/deny events (proxy mode only)
 ```
 
-Audit event types include `session_created`, `workspace_prepared`, `sandbox_planned`, `egress_proxy_started`, `egress_summary`, `session_finished`. Events include `seq`, timestamp, type, data, `prevHash`, and `hash` (SHA-256 chain from `GENESIS`).
+Audit event types include `session_created`, `workspace_prepared`, `sandbox_planned`, `trusted_baseline_checked`, `trusted_config_changed`, `egress_proxy_started`, `egress_summary`, `session_finished`. Events include `seq`, timestamp, type, data, `prevHash`, and `hash` (SHA-256 chain from `GENESIS`).
 
 ```bash
 airlock audit show ~/.airlock/runs/<run-id>/audit.jsonl
@@ -122,7 +124,8 @@ airlock audit verify ~/.airlock/runs/<run-id>/audit.jsonl --json
 - No Docker socket, no host home, no SSH/cloud credentials, no host agent configs.
 - Default network is `none`; `--allow-domain` gives a real no-direct-route internal network + allowlisted forward proxy (HTTP/CONNECT); private/reserved IPs are blocked even if allowlisted.
 - `--allow-network` is an explicit unsafe escape hatch; never use it with untrusted tasks.
-- Quarantine is default for `untrusted`; if you need repo instructions, review them and use `trusted` profile (still sandboxed).
+- Quarantine is default for `untrusted`; if you need repo instructions, review them and use `trusted` profile with `--trusted-baseline` (still sandboxed). Plugin manifests and skill/instruction files are also quarantined in the untrusted profile.
+- Trusted-profile pinning and the session watcher detect changes to agent config files in the copied workspace; they do not stop a malicious agent from performing allowed actions with existing config/tools, which is why the sandbox and network policy remain active.
 - The git guard is a PATH wrapper: a malicious process invoking `/usr/bin/git` directly could bypass push argument checks, but default network isolation / egress allowlist still prevents network exfiltration. Network mode `none` blocks all pushes outside the sandbox.
 - No TLS interception/body DLP in the proxy: it enforces host/port allowlists and logs destinations, not request content.
 - Container runtime isolation depends on Docker/rootless Podman and the host kernel; optional gVisor/microVM drivers are planned.

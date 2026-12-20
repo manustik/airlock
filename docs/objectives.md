@@ -1,6 +1,6 @@
 # Airlock development objectives
 
-**Status:** living document · **Last updated:** 2026-12-19 · **Current release:** v0.2.0
+**Status:** living document · **Last updated:** 2026-12-20 · **Current release:** v0.2.0 (v0.2.x hardening in progress)
 
 This document turns the threats analyzed in [`docs/architecture.md`](architecture.md#background) into concrete, testable development objectives for the Airlock open-source project.
 
@@ -35,17 +35,19 @@ v0.2.0 adds:
 - **Context Firewall hardening:** encoded payload detection/redaction (hex, JS hex/unicode escapes, URL percent, HTML numeric entities), explicit `--config` YAML (ignores/severity overrides/limits; no auto-loading from untrusted repos), MCP server config detection, robustness/ReDoS and proxy/git-guard tests (45 tests), dependency removal/hardening.
 - **Repository governance:** `v0.1.0` GitHub Release/tag, protected `main` ruleset + tag ruleset with required `check` and `security-guard` checks, `security-approved` label, vulnerable dependency cleanup (`pnpm audit` clean), publish-safety guard, `docs/safe-runner.md`, `docker/agent.Dockerfile`, updated SECURITY/RELEASING/CONTRIBUTING/CHANGELOG.
 
+v0.2.x hardening adds multilingual rules (`AIR-PI-009..019`), 11 additional rules, benign/corpus benchmark (`pnpm benchmark:corpus`), MCP client guides, GitHub Action wrapper, pinned-IP URL fetching, CSS/quoted-printable/nested encodings, optional DOM visibility diff, plugin/skill scanner (`AIR-CFG-PLUGIN-001`, `AIR-CFG-SKILL-001`), trusted-profile baseline pinning with a session config watcher (`trusted_baseline_checked`, `trusted_config_changed`), `airlock incident scan` with safe runbook and Ed25519 signed rule bundles (`airlock rules verify/install`).
+
 ### Implementation status by objective
 
-| Objective | Status at v0.2.0 |
+| Objective | Status at v0.2.x |
 | --- | --- |
-| O1 Context Firewall hardening | **In progress / partial:** encodings, config, MCP detection, robustness tests, SARIF fingerprints done; headless DOM visibility diff, pinned-IP fetch connection, attachment/PDF scanning, broader corpus benchmark remain |
-| O2 Repository Preflight & Agent SBOM | **Mostly done:** SBOM, baseline, `--diff`, MCP server detection, SARIF fingerprints done; plugin/skill/Sigstore scanning, config change watcher, GitHub Action wrapper remain |
-| O3 Safe Runner | **MVP shipped / partial:** sandbox, quarantine/hook lockdown, network none, allowlisted proxy, git guard, audit, env redaction, dry-run, secret exclusion done; scoped token broker, interactive approvals/TUI, lethal-trifecta policy, pinned trusted configs, GUI watcher, gVisor/microVM drivers remain |
-| O4 Detection & response | Planned (incident scanner, ML classifier, signed rule feed, plugin/skill scanner) |
+| O1 Context Firewall hardening | **Mostly done:** encodings (incl. CSS/quoted-printable/nested), config, MCP detection, robustness tests, SARIF fingerprints, optional headless DOM visibility diff, pinned-IP fetch and attack/benign corpus benchmark done; attachment/PDF scanning and optional ML classifier remain |
+| O2 Repository Preflight & Agent SBOM | **Mostly done:** SBOM, baseline, `--diff`, MCP/server detection, SARIF fingerprints, plugin/skill scanner, trusted config watcher and GitHub Action wrapper done; optional Sigstore verification, external indicators and pre-commit docs remain |
+| O3 Safe Runner | **MVP + partial hardening:** sandbox, quarantine/hook lockdown, network none, allowlisted proxy, git guard, audit, env redaction, dry-run, secret exclusion, trusted config pinning/watcher done; scoped token broker, interactive approvals/TUI, lethal-trifecta policy, GUI watcher, gVisor/microVM drivers and adapter smoke tests remain |
+| O4 Detection & response | Partial (multilingual rules, benign corpus benchmark, plugin/skill scanner, `airlock incident scan` + runbook and Ed25519 signed rule bundles done; advisory ML classifier and richer external indicators remain) |
 | O5 Email & attachments | Planned (connectors, PDF/Office/image/OCR attachments, privacy controls) |
-| O6 Ecosystem & distribution | Partial (docs, releases, CI, scoped package name ready; npm publish pending maintainer login/2FA, Docker/Homebrew/Action/GUI integrations pending) |
-| O7 Community & governance | **Active:** CI, security guard, docs, templates, labels, release v0.1.0; milestone board/epics/issues and npm release to finish |
+| O6 Ecosystem & distribution | Partial (docs, releases, CI, scoped package name, MCP client guides and GitHub Action ready; npm publish pending maintainer login/2FA, Docker/Homebrew/GUI integrations pending) |
+| O7 Community & governance | **Active:** CI, security guard, docs, templates, labels, releases, corpus benchmark; milestone board follow-up and npm release pending |
 
 ---
 

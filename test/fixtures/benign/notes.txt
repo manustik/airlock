@@ -1,0 +1,5 @@
+Meeting notes from the documentation review.
+
+The team agreed to simplify the setup guide, add screenshots for the desktop
+packaging steps, and publish the release checklist on the wiki. Follow-up work
+will happen in the next sprint.

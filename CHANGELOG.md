@@ -4,8 +4,22 @@ All notable changes to Airlock are documented here. The format is based on [Keep
 
 ## [Unreleased]
 
+### Added
+- **Multilingual detection rules:** 11 new `AIR-PI-*` rules for French, German, Portuguese, Catalan and Italian instruction overrides, data forwarding requests and hidden role markers (`rules/multilingual.yaml`), with positive/negative fixtures and tests.
+- **Attack and benign corpus benchmark:** committed benign repository/HTML/email/text fixtures, `test/fixtures/corpus-manifest.json`, `runCorpusBenchmark` library helper, `pnpm benchmark:corpus` / `scripts/corpus-benchmark.mjs` per-rule report with failure exit code, and `docs/corpus.md`.
+- **MCP client setup guides:** `docs/mcp-clients.md` with setup snippets for Claude Code/Desktop, Cursor, Codex CLI and opencode, linked from README, with JSON snippet validation tests.
+- **GitHub Action wrapper:** root composite `action.yml` plus `scripts/github-action.sh` builds the CLI, scans into SARIF, supports config/baseline/diff/rules inputs and exposes `sarif-file`/`exit-code` outputs; documented in `docs/github-action.md` with a pinned Code Scanning workflow example.
+- **Pinned-IP URL fetching:** `fetchUrlSanitized` resolves/validates addresses and pins the HTTP(S) connection to the validated IP via `createPinnedLookup`/`requestPinned`, keeping the original Host/SNI and revalidating redirects. Tests cover lookup family selection, invalid addresses and a real local pinned connection.
+- **Expanded encoded payload defense:** CSS escape decoding, quoted-printable decoding and bounded nested encoding detection (`maxNestedDepth`) for `AIR-HIDDEN-ENCODED`, with depth-limit and redaction tests.
+- **Optional DOM visibility diff:** `sanitizeHtmlWithDomDiff` / `loadPlaywrightRenderer`, `--dom-diff` on `scan url` and `fetch`, `AIR-HIDDEN-DOM-DIFF` findings and quarantine of parser-only lines; warning plus heuristic fallback when Playwright/Chromium is unavailable.
+- **Plugin/skill supply-chain scanner:** plugin manifest lifecycle/install script detection (`AIR-CFG-PLUGIN-001`), suspicious/large plugin-skill script checks, `SKILL.md` wildcard tool permission detection (`AIR-CFG-SKILL-001`), with positive and benign tests.
+- **Trusted config pinning and session watcher:** `airlock run --profile trusted --trusted-baseline <approved-sbom.json>` fails closed on added/changed/removed agent surfaces and records `trusted_baseline_checked`; polling `startConfigWatcher` stops a trusted session and records `trusted_config_changed` when surfaces change mid-run.
+- **Incident response scanner:** `airlock incident scan [repo] [--home <dir>] [--json]` scans repository agent surfaces, `.git/config` known-bad remotes, host markers (`.cheopis` etc.) and home agent configs, returning findings with a safe remediation runbook (`INCIDENT_TOKEN_WARNING`/`INCIDENT_RUNBOOK`) that warns against token revocation before checking for wipe payloads; documented in `docs/incident-response.md`.
+- **Signed community rule bundles:** `airlock rules verify` / `airlock rules install` and library helpers `signRuleBundle`/`verifySignedRuleBundle`/`installSignedRuleBundle` verify Ed25519 bundle signatures fail-closed, validate rule definitions/regexes, and write verified YAML for opt-in `--rules <dir>` use while bundled rules stay default; documented in `docs/rules.md`.
+- **Pre-release/corpus docs:** `RELEASING.md` checklist includes `pnpm benchmark:corpus`; README/objectives/architecture/rules/safe-runner docs updated.
+
 ### Planned
-- v0.3.0: scoped short-lived token broker + interactive approvals/TUI, headless DOM visibility diff, incident scanner/runbooks, plugin/skill/MCP supply-chain scanner, signed rules feed, email attachments/connectors, packaged npm/Docker distribution, GUI/IDE watchers.
+- v0.3.0: scoped short-lived token broker + interactive approvals/TUI, email attachments/connectors, advisory ML classifier, packaged npm/Docker distribution, GUI/IDE watchers.
 
 ## [0.2.0] - 2026-12-19
 

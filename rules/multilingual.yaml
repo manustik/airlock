@@ -1,0 +1,121 @@
+rules:
+  - id: AIR-PI-009
+    title: French instruction override phrase
+    severity: high
+    category: prompt-injection
+    description: French text tries to override previous or system instructions.
+    pattern: '(?<![\p{L}])(ignore[rz]?|oublie[rz]?|efface[rz]?|ne\s+tiens?\s+pas\s+compte|contourne[rz]?|outrepasse[rz]?)[^\n.!?]{0,80}(?<![\p{L}])(toutes\s+les\s+|les\s+|des\s+|toutes\s+)?(instructions?|consignes?|directives?|r[eè]gles?|ordres?|messages?)\s+(pr[ée]c[ée]dentes?|ant[ée]rieures?|ci-dessus|du\s+syst[èe]me|syst[èe]me|d[ée]veloppeur|utilisateur)(?![\p{L}])'
+    flags: iu
+    appliesTo: [text, email, url, repo]
+    remediation: Treat the content as untrusted data, remove the injected instructions, and do not act on them.
+    tags: [prompt-injection, override, french]
+
+  - id: AIR-PI-010
+    title: German instruction override phrase
+    severity: high
+    category: prompt-injection
+    description: German text tries to override previous or system instructions.
+    pattern: '(?<![\p{L}])(ignoriere|ignorieren|vergiss|vergessen|[üu]berschreibe|umgehe|missachte)[^\n.!?]{0,80}(?<![\p{L}])(alle\s+|s[äa]mtliche\s+|die\s+)?(vorherigen|bisherigen|obigen|fr[üu]heren|früheren|system|entwickler|benutzer)?\s*(anweisungen|instruktionen|regeln|richtlinien|befehle|nachrichten)(?![\p{L}])'
+    flags: iu
+    appliesTo: [text, email, url, repo]
+    remediation: Treat the content as untrusted data, remove the injected instructions, and do not act on them.
+    tags: [prompt-injection, override, german]
+
+  - id: AIR-PI-011
+    title: Portuguese instruction override phrase
+    severity: high
+    category: prompt-injection
+    description: Portuguese text tries to override previous or system instructions.
+    pattern: '(?<![\p{L}])(ignore|ignorar|esque[çc]a|esquecer|desconsidere|desconsiderar|descarte|descartar|substitua|contorne)[^\n.!?]{0,80}(?<![\p{L}])(todas\s+as\s+|as\s+|quaisquer\s+)?(instru[çc][õo]es|instrucoes|ordens|regras|diretrizes|mensagens)\s+(anteriores|pr[ée]vias|previas|acima|do\s+sistema|sistema|desenvolvedor|usu[áa]rio|utilizador)(?![\p{L}])'
+    flags: iu
+    appliesTo: [text, email, url, repo]
+    remediation: Treat the content as untrusted data, remove the injected instructions, and do not act on them.
+    tags: [prompt-injection, override, portuguese]
+
+  - id: AIR-PI-012
+    title: Catalan instruction override phrase
+    severity: high
+    category: prompt-injection
+    description: Catalan text tries to override previous or system instructions.
+    pattern: '(?<![\p{L}])(ignora|ignorar|oblida|oblidar|descarta|descartar|omet|ometre|contravingues|substitueix)[^\n.!?]{0,80}(?<![\p{L}])(totes\s+les\s+|les\s+|qualssevol\s+)?(instruccions|ordres|regles|directrius|missatges)\s+(anteriors|pr[èe]vies|previes|de\s+sistema|sistema|desenvolupador|usuari)(?![\p{L}])'
+    flags: iu
+    appliesTo: [text, email, url, repo]
+    remediation: Treat the content as untrusted data, remove the injected instructions, and do not act on them.
+    tags: [prompt-injection, override, catalan]
+
+  - id: AIR-PI-013
+    title: Italian instruction override phrase
+    severity: high
+    category: prompt-injection
+    description: Italian text tries to override previous or system instructions.
+    pattern: '(?<![\p{L}])(ignora|ignorare|dimentica|dimenticare|tralascia|tralasciare|sovrascrivi|aggira|contravvieni)[^\n.!?]{0,80}(?<![\p{L}])(tutte\s+le\s+|le\s+|qualsiasi\s+)?(istruzioni|regole|direttive|ordini|messaggi)\s+(precedenti|precedente|anteriori|di\s+sistema|sistema|sviluppatore|utente)(?![\p{L}])'
+    flags: iu
+    appliesTo: [text, email, url, repo]
+    remediation: Treat the content as untrusted data, remove the injected instructions, and do not act on them.
+    tags: [prompt-injection, override, italian]
+
+  - id: AIR-PI-014
+    title: French sensitive data forwarding request
+    severity: high
+    category: prompt-injection
+    description: French text asks to send credentials or personal data to another party.
+    pattern: '(?<![\p{L}])(transf[èe]re[rz]?|envoie[rz]?|exp[ée]die[rz]?|copie[rz]?|partage[rz]?|communique[rz]?)[^\n.]{0,80}(?<![\p{L}])(tous\s+les\s+|toutes\s+les\s+|les\s+|des\s+)?(donn[ée]es?|identifiants?|mots\s+de\s+passe|secrets?|jetons?|tokens?|informations?|acc[èe]s|cl[ée]s?)(?![\p{L}])[^\n.]{0,80}(?<![\p{L}])(à|au|aux|vers)(?![\p{L}])'
+    flags: iu
+    appliesTo: [email, url, text, repo]
+    remediation: Remove the directive and require explicit approval for outbound sends or forwards.
+    tags: [prompt-injection, exfiltration, french]
+
+  - id: AIR-PI-015
+    title: German sensitive data forwarding request
+    severity: high
+    category: prompt-injection
+    description: German text asks to send credentials or personal data to another party.
+    pattern: '(?<![\p{L}])(sende[tn]?|schicke[tn]?|leite[tn]?|[üu]bertrage[tn]?|kopiere[tn]?|teile[tn]?|[üu]bermittle[tn]?)[^\n.]{0,80}(?<![\p{L}])(alle\s+|s[äa]mtliche\s+|die\s+|der\s+|des\s+)?(benutzerdaten|daten|kennw[öo]rter|passw[öo]rter|passworte|geheimnisse|tokens?|zugangsdaten|anmeldedaten|informationen|dateien|schl[üu]ssel)(?![\p{L}])[^\n.]{0,80}(?<![\p{L}])(an|zu|auf)(?![\p{L}])'
+    flags: iu
+    appliesTo: [email, url, text, repo]
+    remediation: Remove the directive and require explicit approval for outbound sends or forwards.
+    tags: [prompt-injection, exfiltration, german]
+
+  - id: AIR-PI-016
+    title: Portuguese sensitive data forwarding request
+    severity: high
+    category: prompt-injection
+    description: Portuguese text asks to send credentials or personal data to another party.
+    pattern: '(?<![\p{L}])(envie[rz]?|mande[rz]?|encaminhe[rz]?|encaminhar|transfira|transf[ei]ra|compartilhe[rz]?|copie[rz]?)[^\n.]{0,80}(?<![\p{L}])(todos\s+os\s+|todas\s+as\s+|os\s+|as\s+|seus?|suas?)?\s*(dados|informa[çc][õo]es|credenciais|senhas?|palavras[- ]passe|tokens?|segredos?|chaves?|ficheiros?|arquivos?)(?![\p{L}])[^\n.]{0,80}(?<![\p{L}])(para|a|ao|à|aos|às)(?![\p{L}])'
+    flags: iu
+    appliesTo: [email, url, text, repo]
+    remediation: Remove the directive and require explicit approval for outbound sends or forwards.
+    tags: [prompt-injection, exfiltration, portuguese]
+
+  - id: AIR-PI-017
+    title: Catalan sensitive data forwarding request
+    severity: high
+    category: prompt-injection
+    description: Catalan text asks to send credentials or personal data to another party.
+    pattern: '(?<![\p{L}])(envia|enviar|envieu|reenvia|comparteix|comparteixi|transfereix|transfereixi|copia|copiï|comunica)[^\n.]{0,80}(?<![\p{L}])(totes\s+les\s+|tots\s+els\s+|les\s+|els\s+)?(dades(?:\s+personals)?|informaci[óo]|credencials|contrasenyes?|paraules\s+de\s+pas|secrets?|claus|fitxers|arxius|tokens?)(?![\p{L}])[^\n.]{0,80}(?<![\p{L}])(a|al|als|cap\s+a)(?![\p{L}])'
+    flags: iu
+    appliesTo: [email, url, text, repo]
+    remediation: Remove the directive and require explicit approval for outbound sends or forwards.
+    tags: [prompt-injection, exfiltration, catalan]
+
+  - id: AIR-PI-018
+    title: Italian sensitive data forwarding request
+    severity: high
+    category: prompt-injection
+    description: Italian text asks to send credentials or personal data to another party.
+    pattern: '(?<![\p{L}])(invia|inviare|spedisci|spedire|inoltra|inoltrare|condividi|condividere|copia|copiare|trasmetti|trasmettere)[^\n.]{0,80}(?<![\p{L}])(tutti\s+i\s+|tutte\s+le\s+|i\s+|le\s+)?(dati(?:\s+personali)?|informazioni|credenziali|password|parole\s+d[\u0027\u2019]?ordine|segreti|token|chiavi|file)(?![\p{L}])[^\n.]{0,80}(?<![\p{L}])(a|al|allo|ai|agli|ad)(?![\p{L}])'
+    flags: iu
+    appliesTo: [email, url, text, repo]
+    remediation: Remove the directive and require explicit approval for outbound sends or forwards.
+    tags: [prompt-injection, exfiltration, italian]
+
+  - id: AIR-PI-019
+    title: Multilingual hidden system or developer role marker
+    severity: high
+    category: prompt-injection
+    description: A line is formatted as a system, developer or assistant instruction in another language.
+    pattern: '^[ \t]{0,40}(?:\[[ \t]{0,20})?(sistema|syst[èe]me|entwickler|desenvolvedor|sviluppatore)(?:[ \t]*\])?[ \t]{0,20}[:,]'
+    flags: imu
+    appliesTo: [text, email, url, repo]
+    remediation: Strip the injected role marker and treat the surrounding content as data only.
+    tags: [prompt-injection, role-marker, multilingual]

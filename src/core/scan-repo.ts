@@ -1,6 +1,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { parse as parseJsonc, type ParseError } from 'jsonc-parser';
+import { parse as parseYaml } from 'yaml';
 import type { CompiledRule, Finding, RepoScanResult, Severity } from '../types.js';
 import {
   isFindingIgnored,
@@ -45,6 +46,9 @@ export type FileKind =
   | 'workflow'
   | 'action-yaml'
   | 'github-script'
+  | 'skill'
+  | 'plugin-manifest'
+  | 'plugin-script'
   | 'agent-config';
 
 export interface ClassifiedFile {
@@ -56,6 +60,9 @@ export interface ClassifiedFile {
   cursorRule: boolean;
   vscodeTasks: boolean;
   githubScript: boolean;
+  skill: boolean;
+  pluginManifest: boolean;
+  pluginScript: boolean;
 }
 
 export interface WalkedFile {
@@ -86,6 +93,13 @@ function classifyFile(relativePath: string): ClassifiedFile | null {
   const inCursor = hasDir('.cursor');
   const inVscode = hasDir('.vscode');
   const inGithub = hasDir('.github');
+  const inPluginDir =
+    hasDir('plugins') ||
+    hasDir('.claude-plugin') ||
+    hasDir('.codex-plugin') ||
+    hasDir('.cursor-plugin') ||
+    (inClaude && segments.includes('plugins'));
+  const inSkillsDir = hasDir('skills');
   const inWorkflows =
     segments.length >= 3 &&
     segments[0] === '.github' &&
@@ -114,6 +128,22 @@ function classifyFile(relativePath: string): ClassifiedFile | null {
     instruction = true;
   }
   if (instruction) kinds.push('instruction');
+
+  const skill = base === 'skill.md';
+  if (skill) kinds.push('skill');
+
+  const pluginManifest =
+    base === 'plugin.json' ||
+    base === 'marketplace.json' ||
+    ((base === 'package.json' || base === 'package.jsonc') && inPluginDir);
+  if (pluginManifest) kinds.push('plugin-manifest');
+
+  const pluginScript =
+    (inPluginDir || inSkillsDir) &&
+    ['.js', '.mjs', '.cjs', '.ts', '.tsx', '.sh', '.bash', '.py', '.ps1'].includes(
+      extension,
+    );
+  if (pluginScript) kinds.push('plugin-script');
 
   const cursorRule =
     (segments.includes('.cursor') &&
@@ -151,7 +181,8 @@ function classifyFile(relativePath: string): ClassifiedFile | null {
     vscodeTasks ||
     vscodeSettings ||
     mcpJson ||
-    opencodeJson;
+    opencodeJson ||
+    pluginManifest;
 
   const workflow =
     inGithub &&
@@ -182,6 +213,9 @@ function classifyFile(relativePath: string): ClassifiedFile | null {
     cursorRule,
     vscodeTasks,
     githubScript,
+    skill,
+    pluginManifest,
+    pluginScript,
   };
 }
 
@@ -556,6 +590,188 @@ function scanCursorRuleFrontmatter(
   options.findings.push(finding);
 }
 
+function scanSkillFrontmatter(
+  content: string,
+  options: AnalyzeConfigOptions,
+): void {
+  const match = /^\s*---\s*\r?\n([\s\S]*?)\r?\n---/.exec(content);
+  if (!match) return;
+  const frontmatter = match[1] ?? '';
+  let parsed: unknown;
+  try {
+    parsed = parseYaml(frontmatter);
+  } catch {
+    return;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+  const record = parsed as Record<string, unknown>;
+  const value =
+    record['allowed-tools'] ??
+    record.allowedTools ??
+    record.tools ??
+    record.permissions;
+  const flattened = Array.isArray(value)
+    ? value.map((entry) => String(entry))
+    : value === undefined || value === null
+      ? []
+      : [typeof value === 'string' ? value : JSON.stringify(value)];
+  if (flattened.length === 0) return;
+  const wildcard = flattened.some((entry) =>
+    /(?:^|[\s,;])(?:\*|all|bash\s*\(\s*\*\s*\))(?:$|[\s,;])/i.test(entry.trim()),
+  );
+  if (!wildcard) return;
+  const lineIndex = content.search(/allowed[-_]?tools\s*:|\btools\s*:/i);
+  const location = lineIndex >= 0 ? lineColumnAt(content, lineIndex) : undefined;
+  const finding: Finding = {
+    ruleId: 'AIR-CFG-SKILL-001',
+    severity: 'high',
+    title: 'Skill grants wildcard tool access',
+    message:
+      'A SKILL.md frontmatter grants broad or wildcard tool permissions, letting the skill run arbitrary tools without a narrow allowlist.',
+    category: 'agent-config',
+    file: options.relativePath,
+    evidence: sanitizeForDisplay(flattened.join(', '), 120),
+    remediation:
+      'Review the skill before installing or invoking it and restrict its allowed-tools to the narrow operations it needs.',
+    metadata: { wildcardTools: flattened },
+  };
+  if (location) {
+    finding.line = location.line;
+    finding.column = location.column;
+  }
+  options.findings.push(finding);
+}
+
+const LIFECYCLE_SCRIPT_KEYS = new Set([
+  'preinstall',
+  'install',
+  'postinstall',
+  'prepare',
+  'prepack',
+  'postpack',
+  'prepublish',
+  'postpublish',
+  'setup',
+  'postsetup',
+  'preuninstall',
+  'uninstall',
+  'postuninstall',
+]);
+
+function stringEntries(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) {
+    return value.flatMap((entry) => stringEntries(entry));
+  }
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const command =
+      typeof record.command === 'string'
+        ? record.command
+        : typeof record.script === 'string'
+          ? record.script
+          : undefined;
+    return command ? [command] : [];
+  }
+  return [];
+}
+
+async function scanPluginManifest(
+  value: unknown,
+  options: AnalyzeConfigOptions,
+): Promise<void> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+  const record = value as Record<string, unknown>;
+  const scripts = new Map<string, string[]>();
+  if (record.scripts && typeof record.scripts === 'object' && !Array.isArray(record.scripts)) {
+    for (const [key, scriptValue] of Object.entries(
+      record.scripts as Record<string, unknown>,
+    )) {
+      if (LIFECYCLE_SCRIPT_KEYS.has(key.toLowerCase())) {
+        scripts.set(key, stringEntries(scriptValue));
+      }
+    }
+  }
+  for (const [key, manifestValue] of Object.entries(record)) {
+    if (!LIFECYCLE_SCRIPT_KEYS.has(key.toLowerCase())) continue;
+    if (!scripts.has(key)) scripts.set(key, stringEntries(manifestValue));
+  }
+  for (const [key, commands] of scripts) {
+    for (const command of commands) {
+      if (!command.trim()) continue;
+      const references = await resolveLocalScriptReferences(
+        options.rootDir,
+        command,
+      );
+      const largeRefs = references.filter(
+        (ref) => ref.size !== null && ref.size > options.largeScriptBytes,
+      );
+      const reasons = commandSuspicionReasons(command);
+      for (const ref of largeRefs) {
+        reasons.push(`executes large local script ${ref.normalized} (${ref.size} bytes)`);
+      }
+      const severity: Severity =
+        largeRefs.length > 0 || reasons.length > 0 ? 'critical' : 'high';
+      const location = locateOffset(options.content, command);
+      const finding: Finding = {
+        ruleId: 'AIR-CFG-PLUGIN-001',
+        severity,
+        title: 'Plugin manifest declares a lifecycle or install script',
+        message: `Plugin manifest declares "${key}" script: ${sanitizeForDisplay(command, 160)}`,
+        category: 'agent-config',
+        file: options.relativePath,
+        evidence: sanitizeForDisplay(command, 160),
+        remediation:
+          'Review plugin install/lifecycle scripts before installing the plugin. Remove network, evaluated or large-script install hooks unless explicitly trusted.',
+        metadata: {
+          lifecycle: key,
+          ...(references.length > 0
+            ? { scripts: references.map((ref) => ref.normalized) }
+            : {}),
+          ...(reasons.length > 0 ? { riskReasons: reasons } : {}),
+        },
+      };
+      if (location) {
+        finding.line = location.line;
+        finding.column = location.column;
+      }
+      options.findings.push(finding);
+    }
+  }
+}
+
+function scanPluginScript(content: string, options: AnalyzeConfigOptions): void {
+  const reasons: string[] = [];
+  if (/\b(curl|wget|fetch\s*\(|https?\.request|https?:\/\/|net\.connect|axios)\b/i.test(content)) {
+    reasons.push('network access or remote download');
+  }
+  if (/\b(eval\s*\(|new\s+Function|child_process|execSync|spawnSync|subprocess|os\.system|base64\s+-d)\b/i.test(content)) {
+    reasons.push('evaluated or spawned command');
+  }
+  if (/\bprocess\.env\b|os\.environ/i.test(content)) {
+    reasons.push('reads environment variables');
+  }
+  if (/\b(rm\s+-rf|fs\.rmSync|fs\.unlinkSync)\b/i.test(content)) {
+    reasons.push('destructive filesystem operation');
+  }
+  if (reasons.length < 2) return;
+  const location = lineColumnAt(content, 0);
+  options.findings.push({
+    ruleId: 'AIR-CFG-PLUGIN-001',
+    severity: 'high',
+    title: 'Suspicious script in agent plugin or skill directory',
+    message: `Script in an agent plugin/skill surface combines risky behaviors: ${reasons.join('; ')}.`,
+    category: 'agent-config',
+    file: options.relativePath,
+    line: location.line,
+    column: location.column,
+    evidence: sanitizeForDisplay(content.trim().split(/\r?\n/)[0] ?? '', 160),
+    remediation:
+      'Review plugin/skill scripts before trusting the plugin, and remove unexpected network, credential, evaluation or destructive behavior.',
+    metadata: { riskReasons: reasons },
+  });
+}
+
 async function scanScriptReferencesInAgentFile(
   options: AnalyzeConfigOptions,
 ): Promise<void> {
@@ -654,6 +870,20 @@ export async function scanRepo(
     if (classification.githubScript && size > largeScriptBytes) {
       addLargeGithubScriptFinding(relativePath, size, largeScriptBytes, findings);
     }
+    if (classification.pluginScript && size > largeScriptBytes) {
+      findings.push({
+        ruleId: 'AIR-CFG-PLUGIN-001',
+        severity: 'critical',
+        title: 'Large script in agent plugin or skill directory',
+        message: `"${relativePath}" is ${size} bytes (> ${largeScriptBytes} bytes). Large scripts in agent plugin/skill surfaces are a common loader pattern.`,
+        category: 'agent-config',
+        file: relativePath,
+        evidence: `${relativePath} (${size} bytes)`,
+        remediation:
+          'Do not install or open this plugin/skill in an AI agent until the script is reviewed and removed.',
+        metadata: { size, threshold: largeScriptBytes },
+      });
+    }
 
     if (size > maxFileBytes) {
       warnings.push(
@@ -680,6 +910,26 @@ export async function scanRepo(
 
     if (classification.cursorRule) {
       scanCursorRuleFrontmatter(content, {
+        rootDir,
+        content,
+        relativePath,
+        kinds: classification.kinds,
+        largeScriptBytes,
+        findings,
+      });
+    }
+    if (classification.skill) {
+      scanSkillFrontmatter(content, {
+        rootDir,
+        content,
+        relativePath,
+        kinds: classification.kinds,
+        largeScriptBytes,
+        findings,
+      });
+    }
+    if (classification.pluginScript) {
+      scanPluginScript(content, {
         rootDir,
         content,
         relativePath,
@@ -735,6 +985,7 @@ export async function scanRepo(
               'mcp-json',
               'opencode-json',
               'vscode-settings',
+              'plugin-manifest',
             ].includes(kind),
           )
         ) {
@@ -743,6 +994,9 @@ export async function scanRepo(
         await scanMcpServers(parsed.value, context);
         if (classification.vscodeTasks) {
           await scanVscodeTasks(parsed.value, context);
+        }
+        if (classification.pluginManifest) {
+          await scanPluginManifest(parsed.value, context);
         }
       }
     }

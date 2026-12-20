@@ -78,6 +78,7 @@ export interface FetchResult extends SanitizeResult {
   contentType: string;
   sha256: string;
   rawBytes: number;
+  warnings?: string[];
 }
 
 export interface RepoScanResult {

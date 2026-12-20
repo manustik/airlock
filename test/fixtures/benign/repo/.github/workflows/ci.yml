@@ -1,0 +1,12 @@
+name: Example CI
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run the example check
+        run: echo "all checks passed"

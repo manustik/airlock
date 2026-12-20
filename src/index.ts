@@ -42,6 +42,8 @@ export {
   fetchUrlSanitized,
   validatePublicHttpUrl,
   isPrivateOrReservedIp,
+  createPinnedLookup,
+  requestPinned,
   buildUrlUntrustedContent,
   UnsafeUrlError,
   FetchContentError,
@@ -60,6 +62,12 @@ export {
   type ConfigIgnoreRule,
 } from './core/config.js';
 export { scanEncodedPayloads } from './core/encodings.js';
+export {
+  loadPlaywrightRenderer,
+  sanitizeHtmlWithDomDiff,
+  type DomRenderer,
+  type DomVisibilityOutcome,
+} from './core/dom-visibility.js';
 export {
   generateAgentSbom,
   readBaselineFile,
@@ -89,7 +97,36 @@ export {
   type QuarantineRecord,
   isExcludedFromSandbox,
 } from './core/runner.js';
+export {
+  snapshotAgentConfig,
+  diffConfigSnapshots,
+  startConfigWatcher,
+  hasConfigChanges,
+  type ConfigChangeSummary,
+  type ConfigWatcherOptions,
+} from './core/config-watch.js';
 export { GIT_GUARD_SCRIPT } from './core/git-guard.js';
 export { EGRESS_PROXY_SCRIPT } from './core/egress-proxy.js';
 export { formatFindingsForModel } from './core/summary.js';
+export {
+  scanIncident,
+  INCIDENT_RUNBOOK,
+  INCIDENT_TOKEN_WARNING,
+  type IncidentScanOptions,
+  type IncidentScanResult,
+} from './core/incident.js';
+export {
+  canonicalRuleBundlePayload,
+  signRuleBundle,
+  verifySignedRuleBundle,
+  installSignedRuleBundle,
+  type RuleBundlePayload,
+  type SignedRuleBundle,
+  type RuleBundleVerification,
+} from './core/rule-feed.js';
+export {
+  runCorpusBenchmark,
+  type CorpusBenchmarkResult,
+  type CorpusManifest,
+} from './core/corpus.js';
 export { TOOL_NAME, TOOL_VERSION } from './version.js';

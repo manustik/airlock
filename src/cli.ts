@@ -28,6 +28,11 @@ import {
 } from './core/audit.js';
 import { loadRules } from './core/rules.js';
 import { scanRepo } from './core/scan-repo.js';
+import { scanIncident } from './core/incident.js';
+import {
+  installSignedRuleBundle,
+  verifySignedRuleBundle,
+} from './core/rule-feed.js';
 import {
   buildEmailUntrustedContent,
   emailRawSha256,
@@ -293,12 +298,13 @@ async function main(): Promise<void> {
     .option('--rules <path>', 'Additional rule file or directory (repeatable)', collectOption, [])
     .option(...configOption)
     .option('--content', 'Include the sanitized visible content', false)
+    .option('--dom-diff', 'Compare heuristic HTML input with optional Playwright/Chromium rendered text', false)
     .action(
-      async (url: string, options: CommonScanOptions & { content: boolean }) => {
+      async (url: string, options: CommonScanOptions & { content: boolean; domDiff: boolean }) => {
         const format = parseFormat(options.format);
         const failOn = parseFailOn(options.failOn);
         const { rules } = await resolveRulesAndConfig(options);
-        const result = await fetchUrlSanitized(url, { rules });
+        const result = await fetchUrlSanitized(url, { rules, domVisibilityDiff: options.domDiff });
         const envelope = options.content
           ? buildUrlUntrustedContent(result)
           : undefined;
@@ -312,6 +318,7 @@ async function main(): Promise<void> {
           },
           findings: result.findings,
           ...(envelope !== undefined ? { content: envelope } : {}),
+          ...(result.warnings && result.warnings.length > 0 ? { warnings: result.warnings } : {}),
         });
         if (format === 'text' && options.content && envelope) {
           process.stdout.write(`${formatHumanReport(report)}\n\n${envelope}`);
@@ -392,15 +399,19 @@ async function main(): Promise<void> {
     .option('--rules <path>', 'Additional rule file or directory (repeatable)', collectOption, [])
     .option(...configOption)
     .option('--fail-on <severity>', 'Exit 1 if findings reach this severity (or never)', 'never')
+    .option('--dom-diff', 'Compare heuristic HTML input with optional Playwright/Chromium rendered text', false)
     .action(
       async (
         url: string,
-        options: { json: boolean; rules: string[]; failOn: string; config?: string },
+        options: { json: boolean; rules: string[]; failOn: string; config?: string; domDiff: boolean },
       ) => {
         const failOn = parseFailOn(options.failOn);
         const { rules } = await resolveRulesAndConfig(options);
-        const result = await fetchUrlSanitized(url, { rules });
+        const result = await fetchUrlSanitized(url, { rules, domVisibilityDiff: options.domDiff });
         const envelope = buildUrlUntrustedContent(result);
+        for (const warning of result.warnings ?? []) {
+          process.stderr.write(`airlock warning: ${warning}\n`);
+        }
         if (options.json) {
           const report = createReport({
             target: {
@@ -412,6 +423,7 @@ async function main(): Promise<void> {
             },
             findings: result.findings,
             content: envelope,
+            ...(result.warnings && result.warnings.length > 0 ? { warnings: result.warnings } : {}),
           });
           process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
         } else {
@@ -441,6 +453,7 @@ async function main(): Promise<void> {
       'airlock-agent:latest',
     )
     .option('--profile <profile>', 'Security profile: untrusted or trusted', 'untrusted')
+    .option('--trusted-baseline <file>', 'Approved Agent SBOM JSON required to match before a trusted-profile run')
     .option('--runtime <runtime>', 'Container runtime: auto, docker or podman', 'auto')
     .option('--state-dir <path>', 'Directory for run workspaces, quarantine and audit logs (outside repo)')
     .option('--dry-run', 'Prepare workspace/quarantine/audit and print sandbox plan without executing', false)
@@ -466,6 +479,7 @@ async function main(): Promise<void> {
         agentArg: string[];
         image: string;
         profile: string;
+        trustedBaseline?: string;
         runtime: string;
         stateDir?: string;
         dryRun: boolean;
@@ -488,6 +502,7 @@ async function main(): Promise<void> {
           agentArgs: options.agentArg,
           image: options.image,
           profile,
+          ...(options.trustedBaseline ? { trustedBaseline: options.trustedBaseline } : {}),
           runtime,
           ...(options.stateDir ? { stateDir: options.stateDir } : {}),
           dryRun: options.dryRun,
@@ -538,6 +553,143 @@ async function main(): Promise<void> {
           );
         }
         process.exitCode = result.exitCode;
+      },
+    );
+
+  const incident = program
+    .command('incident')
+    .description('Incident response scanners for AI Hulud-style compromises');
+
+  incident
+    .command('scan [path]')
+    .description('Scan a repository and/or home directory for AI Hulud-style markers and agent surfaces; prints a safe remediation runbook')
+    .option('--home <dir>', 'Home directory to scan for host markers and agent configs')
+    .option('--json', 'Print JSON result', false)
+    .option('--rules <path>', 'Additional rule file or directory (repeatable)', collectOption, [])
+    .option(...configOption)
+    .action(
+      async (
+        repoPath: string | undefined,
+        options: { home?: string; json: boolean; rules: string[]; config?: string },
+      ) => {
+        const { rules, config } = await resolveRulesAndConfig(options);
+        const effectiveRepo = repoPath ?? (options.home ? undefined : '.');
+        const result = await scanIncident({
+          ...(effectiveRepo ? { repoPath: effectiveRepo } : {}),
+          ...(options.home ? { homePath: options.home } : {}),
+          rules,
+          config,
+        });
+        if (options.json) {
+          process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+        } else {
+          const lines = [
+            `Airlock incident scan${result.repoPath ? ` — repo: ${result.repoPath}` : ''}${result.homePath ? ` — home: ${result.homePath}` : ''}`,
+            `Risk: ${result.risk.toUpperCase()} · Findings: ${result.findings.length}`,
+            `  critical=${result.counts.critical} high=${result.counts.high} medium=${result.counts.medium} low=${result.counts.low} info=${result.counts.info}`,
+          ];
+          if (result.findings.length > 0) {
+            lines.push('', 'Findings:');
+            for (const finding of result.findings) {
+              lines.push(
+                `- [${finding.severity.toUpperCase()}] ${finding.ruleId}${finding.file ? ` (${finding.file}${finding.line ? `:${finding.line}` : ''})` : ''}: ${finding.title}`,
+              );
+              if (finding.message) lines.push(`  ${finding.message}`);
+            }
+          } else {
+            lines.push('', 'No incident indicators found in the scanned paths.');
+          }
+          lines.push(
+            '',
+            `IMPORTANT: ${result.tokenRevocationWarning}`,
+            '',
+            'Runbook:',
+            ...result.runbook.map((step, index) => `${index + 1}. ${step}`),
+          );
+          process.stdout.write(`${lines.join('\n')}\n`);
+        }
+        const severe = result.findings.some(
+          (finding) => finding.severity === 'high' || finding.severity === 'critical',
+        );
+        process.exitCode = severe ? 1 : 0;
+      },
+    );
+
+  const rulesCommand = program
+    .command('rules')
+    .description('Verify or install signed community rule bundles');
+
+  rulesCommand
+    .command('verify <file>')
+    .description('Verify an Ed25519-signed rule bundle JSON file')
+    .requiredOption('--public-key <file>', 'Ed25519 public key PEM file')
+    .option('--json', 'Print JSON result', false)
+    .action(async (file: string, options: { publicKey: string; json: boolean }) => {
+      const bundle = JSON.parse(await readFile(file, 'utf8')) as unknown;
+      const publicKey = await readFile(options.publicKey, 'utf8');
+      const verification = verifySignedRuleBundle(bundle, publicKey);
+      if (options.json) {
+        process.stdout.write(
+          `${JSON.stringify(
+            {
+              valid: verification.valid,
+              ...(verification.error ? { error: verification.error } : {}),
+              ruleCount: verification.ruleCount,
+              ...(verification.bundle
+                ? {
+                    id: verification.bundle.id,
+                    version: verification.bundle.version,
+                    issuedAt: verification.bundle.issuedAt,
+                    keyId: verification.bundle.signature.keyId,
+                  }
+                : {}),
+            },
+            null,
+            2,
+          )}\n`,
+        );
+      } else if (verification.valid && verification.bundle) {
+        process.stdout.write(
+          `Signed rule bundle valid: ${verification.bundle.id}@${verification.bundle.version} (${verification.ruleCount} rule(s)).\n`,
+        );
+      } else {
+        process.stderr.write(`Signed rule bundle INVALID: ${verification.error}\n`);
+      }
+      process.exitCode = verification.valid ? 0 : 1;
+    });
+
+  rulesCommand
+    .command('install <file>')
+    .description('Verify a signed rule bundle and write its YAML rules to an explicit directory')
+    .requiredOption('--public-key <file>', 'Ed25519 public key PEM file')
+    .requiredOption('--output <dir>', 'Directory to write the verified rules file')
+    .option('--json', 'Print JSON result', false)
+    .action(
+      async (
+        file: string,
+        options: { publicKey: string; output: string; json: boolean },
+      ) => {
+        const bundle = JSON.parse(await readFile(file, 'utf8')) as unknown;
+        const publicKey = await readFile(options.publicKey, 'utf8');
+        const installed = await installSignedRuleBundle(bundle, publicKey, options.output);
+        if (options.json) {
+          process.stdout.write(
+            `${JSON.stringify(
+              {
+                path: installed.path,
+                ruleCount: installed.ruleCount,
+                id: installed.bundle.id,
+                version: installed.bundle.version,
+              },
+              null,
+              2,
+            )}\n`,
+          );
+        } else {
+          process.stdout.write(
+            `Installed ${installed.ruleCount} signed rule(s) from ${installed.bundle.id}@${installed.bundle.version} to ${installed.path}. Pass --rules ${options.output} to opt in.\n`,
+          );
+        }
       },
     );
 

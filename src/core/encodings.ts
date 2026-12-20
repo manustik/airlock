@@ -5,6 +5,7 @@ import { lineColumnAt, sanitizeForDisplay } from './text-utils.js';
 
 const REDACTED = '[REDACTED_ENCODED_PAYLOAD]';
 const MAX_DECODED_LENGTH = 200_000;
+const MAX_NESTED_DECODE_DEPTH = 2;
 
 interface DecodedCandidate {
   start: number;
@@ -66,6 +67,55 @@ function decodeUrlEncoded(raw: string): string | null {
       String.fromCharCode(Number.parseInt(hex, 16)),
     );
   }
+}
+
+function decodeCssEscapes(raw: string): string | null {
+  let decoded = '';
+  let escapes = 0;
+  for (let index = 0; index < raw.length; ) {
+    if (raw[index] !== '\\') {
+      decoded += raw[index];
+      index += 1;
+      continue;
+    }
+    const rest = raw.slice(index + 1);
+    const hex = /^([0-9a-fA-F]{1,6})([ \t\r\n\f]?)/.exec(rest);
+    if (hex) {
+      const codePoint = Number.parseInt(hex[1] ?? '', 16);
+      if (
+        !Number.isFinite(codePoint) ||
+        codePoint <= 0 ||
+        codePoint > 0x10ffff ||
+        (codePoint >= 0xd800 && codePoint <= 0xdfff)
+      ) {
+        decoded += '\uFFFD';
+      } else {
+        decoded += String.fromCodePoint(codePoint);
+      }
+      escapes += 1;
+      index += 1 + (hex[1]?.length ?? 0) + (hex[2] ? 1 : 0);
+      continue;
+    }
+    const next = raw[index + 1];
+    if (next === undefined) break;
+    if (next === '\r' || next === '\n' || next === '\f') {
+      index += 1;
+      continue;
+    }
+    decoded += next;
+    escapes += 1;
+    index += 2;
+  }
+  return escapes >= 3 ? decoded : null;
+}
+
+function decodeQuotedPrintable(raw: string): string | null {
+  const withoutSoftBreaks = raw.replace(/=\r?\n/g, '');
+  const hex = [...withoutSoftBreaks.matchAll(/=([0-9a-fA-F]{2})/g)]
+    .map((match) => match[1])
+    .join('');
+  if (hex.length < 12) return null;
+  return decodeHexPairs(hex);
 }
 
 function looksReadable(decoded: string): boolean {
@@ -130,6 +180,16 @@ function collectCandidates(text: string): DecodedCandidate[] {
   collect(/(?:\\u[0-9a-fA-F]{4}){4,}/g, 'js-unicode-escape', decodeJsUnicodeEscapes);
   collect(/(?:&#x?[0-9a-fA-F]+;){6,}/g, 'html-entity', decodeHtmlNumericEntities);
   collect(
+    /(?:\\[0-9a-fA-F]{1,6}[ \t\r\n\f]?|\\[^\r\n\f0-9a-fA-F]){6,200000}/g,
+    'css-escape',
+    decodeCssEscapes,
+  );
+  collect(
+    /(?:=[0-9A-Fa-f]{2}|=\r?\n){6,200000}/g,
+    'quoted-printable',
+    decodeQuotedPrintable,
+  );
+  collect(
     /\b(?:[0-9a-fA-F]{2}){12,}\b/g,
     'hex',
     decodeHexPairs,
@@ -166,10 +226,43 @@ function collectCandidates(text: string): DecodedCandidate[] {
   return candidates.sort((a, b) => a.start - b.start);
 }
 
+function suspiciousFindings(
+  decoded: string,
+  rules: CompiledRule[],
+  target: TargetKind,
+  depth: number,
+  seen: Set<string>,
+): Finding[] {
+  const direct = applyRules(decoded, rules, { target }).filter((finding) =>
+    finding.severity === 'critical' || finding.severity === 'high',
+  );
+  if (direct.length > 0 || depth <= 0) return direct;
+  if (seen.has(decoded)) return [];
+  seen.add(decoded);
+  for (const nested of collectCandidates(decoded)) {
+    if (nested.decoded === decoded) continue;
+    const nestedFindings = suspiciousFindings(
+      nested.decoded,
+      rules,
+      target,
+      depth - 1,
+      seen,
+    );
+    if (nestedFindings.length > 0) {
+      return nestedFindings.map((finding) => ({
+        ...finding,
+        metadata: { ...(finding.metadata ?? {}), nestedEncoding: nested.encoding },
+      }));
+    }
+  }
+  return [];
+}
+
 export interface ScanEncodedOptions {
   target: TargetKind;
   filePath?: string;
   redact?: boolean;
+  maxNestedDepth?: number;
 }
 
 export function scanEncodedPayloads(
@@ -179,12 +272,15 @@ export function scanEncodedPayloads(
 ): { text: string; findings: Finding[] } {
   const findings: Finding[] = [];
   const suspicious: Array<DecodedCandidate & { findings: Finding[] }> = [];
+  const maxDepth = options.maxNestedDepth ?? MAX_NESTED_DECODE_DEPTH;
 
   for (const candidate of collectCandidates(text)) {
-    const decodedFindings = applyRules(candidate.decoded, rules, {
-      target: options.target,
-    }).filter((finding) =>
-      finding.severity === 'critical' || finding.severity === 'high',
+    const decodedFindings = suspiciousFindings(
+      candidate.decoded,
+      rules,
+      options.target,
+      maxDepth,
+      new Set(),
     );
     if (decodedFindings.length === 0) continue;
     suspicious.push({ ...candidate, findings: decodedFindings });
@@ -204,6 +300,9 @@ export function scanEncodedPayloads(
   for (const candidate of suspicious) {
     const { line, column } = lineColumnAt(text, candidate.start);
     const triggeringRules = [...new Set(candidate.findings.map((f) => f.ruleId))];
+    const nested = candidate.findings.find(
+      (finding) => typeof finding.metadata?.nestedEncoding === 'string',
+    )?.metadata?.nestedEncoding;
     const finding: Finding = {
       ruleId: 'AIR-HIDDEN-ENCODED',
       severity: highestSeverity(candidate.findings),
@@ -220,6 +319,7 @@ export function scanEncodedPayloads(
         rawLength: candidate.raw.length,
         decodedLength: candidate.decoded.length,
         triggeringRules,
+        ...(typeof nested === 'string' ? { nestedEncoding: nested } : {}),
       },
     };
     if (options.filePath) finding.file = options.filePath;

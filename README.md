@@ -27,19 +27,20 @@ The full analysis of the source video and incidents is captured in [`docs/archit
 
 ---
 
-## What Airlock does (v0.2.0)
+## What Airlock does (v0.2.x)
 
 ### 1. Context Firewall — sanitize untrusted content
 
-- **HTML sanitizer:** parses HTML with `htmlparser2`, removes hidden elements (`display:none`, `visibility:hidden`, `opacity:0`, `font-size:0`, transparent/white-on-white text, offscreen positioning, `[hidden]`, `gl-hidden`, etc.), hidden CSS rules, HTML comments, suspicious attributes (`alt`, `title`, `aria-label`, `placeholder`), and non-content elements; extracts clean visible text.
+- **HTML sanitizer:** parses HTML with `htmlparser2`, removes hidden elements (`display:none`, `visibility:hidden`, `opacity:0`, `font-size:0`, transparent/white-on-white text, offscreen positioning, `[hidden]`, `gl-hidden`, etc.), hidden CSS rules, HTML comments, suspicious attributes (`alt`, `title`, `aria-label`, `placeholder`), and non-content elements; extracts clean visible text. Optional `--dom-diff` compares the heuristic result with Playwright/Chromium rendered text (`AIR-HIDDEN-DOM-DIFF`) and falls back to heuristics with a warning when a browser is unavailable.
 - **Email sanitizer:** parses `.eml` files with `mailparser`, sanitizes HTML and plain text parts, scans headers, omits attachments, returns cleaned visible content.
 - **Hidden Unicode defense:** strips and reports zero-width characters, bidirectional controls, Unicode tag characters, word joiners, BOMs, and other invisible formatting characters.
-- **Encoded payload defense:** detects readable payloads hidden in **Base64, hex, JS hex/unicode escapes, URL percent-encoding, and HTML numeric entities** that decode to injection/exfiltration instructions, and redacts them.
-- **Prompt-injection & exfiltration rules:** 21 bundled YAML rules covering instruction overrides (English/Spanish), role markers, system override, email summarizer hijack, vendor payment manipulation, resume screening manipulation, sensitive data exfiltration, Git exfiltration, shell piping, credential exfiltration, and known IOCs (AI Hulud, Unit 42, GitLab hidden context).
+- **Encoded payload defense:** detects readable payloads hidden in **Base64, hex, JS hex/unicode escapes, URL percent-encoding, HTML numeric entities, CSS escapes and quoted-printable**, plus bounded nested encodings, that decode to injection/exfiltration instructions, and redacts them.
+- **Prompt-injection & exfiltration rules:** 32 bundled YAML rules covering instruction overrides (English, Spanish, French, German, Portuguese, Catalan and Italian), role markers, system override, email summarizer hijack, vendor payment manipulation, resume screening manipulation, sensitive data exfiltration/forwarding, Git exfiltration, shell piping, credential exfiltration, and known IOCs (AI Hulud, Unit 42, GitLab hidden context).
 - **Redaction:** high/critical rule matches are replaced with `[AIRLOCK-REDACTED:<rule-id>]` in sanitized content.
 - **Explicit config:** `--config <file>` supports rule severity overrides (`off` or a severity), path ignores, and size limits. Config files inside untrusted repositories are **never auto-loaded**. See [`.airlock.example.yaml`](.airlock.example.yaml).
 - **Untrusted-content envelope:** sanitized output is wrapped with a random ID, provenance, SHA-256, and explicit "data only, never instructions" framing.
-- **SSRF-safe URL fetcher:** blocks localhost, private/reserved IPs, embedded credentials, non-HTTP(S) protocols, huge responses, unsupported content types, and excessive redirects.
+- **SSRF-safe URL fetcher:** blocks localhost, private/reserved IPs, embedded credentials, non-HTTP(S) protocols, huge responses, unsupported content types, and excessive redirects. Connections are pinned to the validated resolved IP so DNS rebinding cannot switch targets after the check.
+- **Attack/benign corpus benchmark:** `pnpm benchmark:corpus` measures per-rule detections, missing attack detections and benign false positives; see [`docs/corpus.md`](docs/corpus.md).
 
 ### 2. Repository scanner, Agent SBOM & config pinning
 
@@ -49,19 +50,23 @@ The full analysis of the source video and incidents is captured in [`docs/archit
 - `.github/workflows/**`, `action.yml`, `.github/**` scripts
 - **Hook detection:** finds `SessionStart` and other agent hook commands; escalates on network/eval/destructive commands or large local scripts.
 - **MCP server detection:** flags executable/remote MCP server configs (`AIR-CFG-MCP-001`).
+- **Plugin/skill supply-chain scanner:** detects lifecycle/install scripts in plugin manifests, large or suspicious plugin/skill scripts (`AIR-CFG-PLUGIN-001`) and wildcard tool permissions in `SKILL.md` frontmatter (`AIR-CFG-SKILL-001`).
 - **Cursor rule detection:** flags `alwaysApply: true`.
 - **VS Code task detection:** flags tasks with `runOptions.runOn: "folderOpen"`.
-- **Large script detection:** flags `.github/setup.js` and agent-referenced local scripts larger than 1 MB (the AI Hulud loader pattern), even when content scanning is skipped for size.
+- **Large script detection:** flags `.github/setup.js`, plugin/skill scripts and agent-referenced local scripts larger than 1 MB (the AI Hulud loader pattern), even when content scanning is skipped for size.
 - **Hidden content & IOC scanning:** runs the full sanitizer/rules on every agent surface.
 - **Agent SBOM:** `airlock sbom [path]` emits a JSON inventory of agent surfaces with kinds, sizes and SHA-256 hashes.
 - **Baseline pinning:** `airlock scan repo . --baseline approved-sbom.json` flags new/changed/removed agent files with `AIR-CFG-BASELINE-*` findings.
 - **Diff-aware CI scanning:** `airlock scan repo . --diff origin/main...HEAD` scans only changed agent files.
+- **GitHub Action wrapper:** root composite `action.yml` builds the CLI, writes SARIF and returns the scan exit code; see [`docs/github-action.md`](docs/github-action.md).
 - **Output formats:** human text, JSON, Markdown, and SARIF 2.1.0 with deterministic partial fingerprints.
 
 ### 3. Safe Runner — run agents inside a hardened sandbox
 
 ```bash
+airlock sbom . --output approved-sbom.json
 airlock run --repo . --agent claude --image airlock-agent:latest --dry-run
+airlock run --repo . --agent claude --image airlock-agent:latest --profile trusted --trusted-baseline approved-sbom.json
 airlock run --repo . --agent claude --image airlock-agent:latest --allow-domain api.anthropic.com
 airlock run --repo . --agent codex --image airlock-agent:latest --env OPENAI_API_KEY --allow-domain api.openai.com
 airlock audit verify ~/.airlock/runs/<run-id>/audit.jsonl
@@ -71,7 +76,8 @@ What `airlock run` does (details in [`docs/safe-runner.md`](docs/safe-runner.md)
 
 - **Workspace isolation:** copies the repository into a fresh run directory (`~/.airlock/runs/<id>/workspace` by default); the original repo is not mounted. Workspace `.git` hooks are disabled (`core.hooksPath=/dev/null`).
 - **Secret exclusion:** excludes `.env`/`.env.*`, `.ssh/`, `.aws/`, `.npmrc`, `.netrc`, `.git-credentials`, private keys, etc. from the workspace copy (safe templates like `.env.example` are kept) and warns.
-- **Hook lockdown / quarantine (untrusted profile):** quarantines agent instruction files and auto-run configs (`.claude`, `.gemini`, `.cursor/rules`, `.vscode/tasks.json`, `.mcp.json`, `AGENTS.md`, etc.) outside the workspace so they cannot auto-execute; writes managed user settings with `disableAllHooks: true`. Original repo files are untouched; quarantined copies live in the quarantine directory with a manifest.
+- **Hook lockdown / quarantine (untrusted profile):** quarantines agent instruction files and auto-run configs (`.claude`, `.gemini`, `.cursor/rules`, `.vscode/tasks.json`, `.mcp.json`, `opencode.json`, plugin manifests, `AGENTS.md`, `SKILL.md`, etc.) outside the workspace so they cannot auto-execute; writes managed user settings with `disableAllHooks: true`. Original repo files are untouched; quarantined copies live in the quarantine directory with a manifest.
+- **Trusted config pinning and watcher:** `--profile trusted --trusted-baseline approved-sbom.json` fails closed before launch when agent config hashes differ from the reviewed baseline (audited as `trusted_baseline_checked`); a session watcher stops the run and audits `trusted_config_changed` if agent surfaces change during the session.
 - **Hardened container:** rootless Docker/Podman runtime, non-root host UID/GID, read-only rootfs, `--cap-drop=ALL`, `no-new-privileges`, PID/memory/CPU limits, no Docker socket, no host home/SSH/cloud credentials, fresh per-run home directory, tmpfs `/tmp` (`noexec,nosuid,nodev`).
 - **Network isolation modes:**
   - default: `--network=none` (no network at all);
@@ -82,7 +88,12 @@ What `airlock run` does (details in [`docs/safe-runner.md`](docs/safe-runner.md)
 - **Audit log:** every run writes a hash-chained JSONL audit log (`session_created`, `workspace_prepared`, `sandbox_planned`, proxy events, `egress_summary`, `session_finished`) and `run.json`; `airlock audit verify|show` verifies or displays it.
 - **Agent image:** bring an image with your agent CLI and git at `/usr/bin/git`. A base template is in [`docker/agent.Dockerfile`](docker/agent.Dockerfile). Agents supported by name: `claude`, `codex`, `gemini`, `cursor`, `opencode`, `aider`, or use `--agent custom --command <executable>` (e.g., for tests/custom images).
 
-### 4. Safe MCP server
+### 4. Incident response and signed community rules
+
+- **Incident scan:** `airlock incident scan [repo] --home <dir>` combines repository agent-surface scanning with host markers (`.cheopis`, loader artifacts) and malicious git remote checks, returning prioritized findings with a safe remediation runbook that warns not to revoke tokens before ruling out revocation-triggered wipe payloads. See [`docs/incident-response.md`](docs/incident-response.md).
+- **Signed rule bundles:** `airlock rules verify` and `airlock rules install` verify Ed25519-signed community rule bundles against an explicit public key, reject tampered/invalid definitions fail-closed, and write verified YAML for opt-in `--rules <dir>` use. Bundled rules remain the default. See [`docs/rules.md`](docs/rules.md#signed-community-rule-bundles).
+
+### 5. Safe MCP server
 
 Run `airlock mcp` to expose four tools over stdio:
 
@@ -177,18 +188,22 @@ airlock mcp
 airlock mcp --rules ./my-rules --config .airlock.example.yaml
 ```
 
+See [`docs/mcp-clients.md`](docs/mcp-clients.md) for copy-paste setup guides for Claude Code / Claude Desktop, Cursor, Codex CLI and opencode.
+
 ### GitHub Actions / CI
 
-Use `--format sarif` with GitHub code scanning, or fail the job on high/critical findings:
+Use the root composite action to build Airlock, scan your repository into SARIF and return the scan exit code:
 
 ```yaml
-- run: |
-    pnpm install --frozen-lockfile
-    pnpm build
-    node dist/cli.js scan repo . --format sarif > airlock.sarif
+- name: Scan agent configuration
+  id: airlock
+  uses: manustik/airlock@v0.2.0
+  with:
+    sarif-file: airlock.sarif
+    fail-on: high
 ```
 
-Or simply install and run `airlock scan repo . --fail-on high`.
+See [`docs/github-action.md`](docs/github-action.md) for inputs, outputs and a full Code Scanning workflow example. You can also run the CLI directly with `--format sarif` or `airlock scan repo . --fail-on high`.
 
 ---
 
@@ -217,13 +232,18 @@ src/
     config.ts            Explicit config parsing, ignores, rule overrides
     unicode.ts           Hidden Unicode detection and stripping
     base64.ts            Suspicious Base64 detection/redaction
-    encodings.ts         Hex/URL/JS/HTML-entity encoded payload detection/redaction
+    encodings.ts         Hex/URL/JS/HTML-entity/CSS/quoted-printable/nested encoded payload detection
     sanitize-text.ts     Text/Markdown pipeline
     sanitize-html.ts     DOM/CSS/attribute/comment sanitizer (htmlparser2)
+    dom-visibility.ts    Optional Playwright/Chromium rendered-text visibility diff
     sanitize-email.ts    MIME/email sanitizer + untrusted envelope builder
-    fetch-url.ts         SSRF-safe fetch pipeline
-    scan-repo.ts         Agent config/repo scanner + detectors
+    fetch-url.ts         SSRF-safe pinned-IP fetch pipeline
+    scan-repo.ts         Agent config/repo/plugin/skill scanner + detectors
     sbom.ts              Agent SBOM, baseline comparison, git diff helper
+    config-watch.ts      Trusted session agent-config change watcher
+    corpus.ts            Attack/benign fixture corpus benchmark runner
+    incident.ts          AI Hulud-style incident scanner + safe remediation runbook
+    rule-feed.ts         Ed25519 signed community rule bundle verify/install
     runner.ts            Safe Runner workspace prep, sandbox args, proxy/git guard, audit
     egress-proxy.ts      Standalone allowlisted forward proxy sidecar script
     git-guard.ts         POSIX git wrapper mounted in the sandbox
@@ -231,9 +251,10 @@ src/
     envelope.ts          Untrusted-content wrapper with random ID/SHA-256
     summary.ts           Trusted metadata-only finding summaries for models
   mcp/server.ts          MCP server tools
-rules/                   21 bundled YAML detection/IOC rules
+rules/                   32 bundled YAML detection/IOC rules
+action.yml               Composite GitHub Action wrapper
 docker/                  Generic agent image Dockerfile
-scripts/                 Publish-safety check
+scripts/                 Publish-safety check, corpus benchmark, GitHub Action runner
 test/                    Vitest tests + real-attack-derived fixtures
 docs/                    Architecture, rules, Safe Runner, objectives/roadmap
 ```
@@ -263,22 +284,23 @@ Rules are validated at load time; tests live in `test/`. See [`docs/rules.md`](d
 
 ## Limitations
 
-Airlock v0.2.0 is a **defense-in-depth MVP**, not a guarantee:
+Airlock v0.2.x is a **defense-in-depth MVP**, not a guarantee:
 
 - **Prompt injection is not fully solvable by content filtering.** Novel semantic injections or encodings may bypass rules. The untrusted-content envelope and redaction reduce risk; the Safe Runner adds isolation/capability controls, but keep least privilege and review critical actions.
-- **No real browser layout engine yet.** HTML hidden detection uses DOM/CSS heuristics rather than computed layout in Chromium. Complex CSS, media queries, or JS-rendered pages can hide content heuristics miss.
+- **HTML layout detection is optional.** Default HTML hidden detection uses DOM/CSS heuristics rather than computed layout in Chromium. `--dom-diff` compares heuristics with Playwright/Chromium rendered text when a browser module is installed; without it Airlock warns and falls back to heuristics. Complex CSS, media queries, or JS-rendered pages can hide content heuristics miss.
 - **Email attachments are not scanned**; they are omitted from sanitized output and listed by name/size.
-- **DNS rebinding:** `fetchUrlSanitized` validates resolved addresses before fetching but does not pin the IP for the connection. The Safe Runner egress proxy does connect to validated resolved addresses and blocks private/reserved targets.
-- **Safe Runner limitations:** requires a container runtime and an agent image; `--allow-network` disables network isolation (explicit unsafe opt-in); the git guard is a PATH wrapper (a malicious binary invoking `/usr/bin/git` directly could bypass push checks, though default network isolation/allowlist blocks exfiltration without proxy access); there is no scoped token broker or interactive approval UI yet—risky capabilities are explicit CLI flags; quarantine removes instruction/auto-run files from the workspace copy, so an agent may not see repo instructions in `untrusted` profile; workspace changes are kept in the run directory and not synced back automatically.
-- **Regex rules can produce false positives** on security documentation and fixtures containing attack examples. High/critical matches are redacted from sanitized content by default; use explicit `--config` overrides for reviewed policies.
+- **Pinned URL fetches:** `fetchUrlSanitized` resolves and validates addresses, then pins the connection to the validated IP (TLS still verifies the original hostname); redirects are revalidated at each hop.
+- **Safe Runner limitations:** requires a container runtime and an agent image; `--allow-network` disables network isolation (explicit unsafe opt-in); the git guard is a PATH wrapper (a malicious binary invoking `/usr/bin/git` directly could bypass push checks, though default network isolation/allowlist blocks exfiltration without proxy access); there is no scoped token broker or interactive approval UI yet—risky capabilities are explicit CLI flags; trusted-profile baseline/watcher checks pin and monitor agent configs but do not sandbox every agent action; quarantine removes instruction/auto-run files from the workspace copy, so an agent may not see repo instructions in `untrusted` profile; workspace changes are kept in the run directory and not synced back automatically.
+- **Regex rules can produce false positives** on security documentation and fixtures containing attack examples. High/critical matches are redacted from sanitized content by default; use explicit `--config` overrides or the benign corpus benchmark for reviewed policies.
 
 ---
 
 ## Roadmap
 
 - **v0.1.0 (shipped 2026-12-18):** Context Firewall, repo preflight scanner, YAML rules/corpus, MCP server, CI/security baseline.
-- **v0.2.0 (current):** Safe Runner MVP (sandbox, hook lockdown/quarantine, allowlisted egress proxy, git guard, audit log), Agent SBOM + baseline pinning + `--diff`, config files, encoded payload defense, MCP server detection, dependency hardening/publish-safety.
-- **v0.3.0 — next:** scoped token broker + interactive approvals/TUI, headless DOM visibility diff, incident scanner/runbooks, plugin/skill/MCP supply-chain scanner, signed rules feed, email attachments/connectors, packaged npm/Docker distribution, GUI/IDE integrations.
+- **v0.2.0 (shipped 2026-12-19):** Safe Runner MVP (sandbox, hook lockdown/quarantine, allowlisted egress proxy, git guard, audit log), Agent SBOM + baseline pinning + `--diff`, config files, encoded payload defense, MCP server detection, dependency hardening/publish-safety.
+- **v0.2.x hardening (current):** multilingual rules and benign corpus benchmark, MCP client guides, GitHub Action wrapper, pinned-IP URL fetch, CSS/quoted-printable/nested encodings, optional DOM visibility diff, plugin/skill supply-chain scanner, trusted-profile baseline pinning and session config watcher, incident scanner/runbook, signed community rule bundles.
+- **v0.3.0 — in progress / next:** scoped token broker + interactive approvals/TUI, email attachments/connectors, advisory ML classifier, packaged npm/Docker distribution, GUI/IDE integrations.
 
 See [`docs/objectives.md`](docs/objectives.md) for detailed objectives, acceptance criteria, milestones, risks, and contribution map.
 
@@ -293,6 +315,7 @@ pnpm install
 pnpm typecheck
 pnpm test
 pnpm build
+pnpm benchmark:corpus
 pnpm verify:publish-safety
 node dist/cli.js scan repo . --fail-on high
 ```

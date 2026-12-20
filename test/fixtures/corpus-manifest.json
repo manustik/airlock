@@ -1,0 +1,39 @@
+{
+  "attacks": [
+    {
+      "id": "gitlab-issue.html",
+      "kind": "html",
+      "path": "gitlab-issue.html",
+      "expectedRules": ["AIR-IOC-008", "AIR-HIDDEN-HTML-ELEMENT"]
+    },
+    {
+      "id": "email-hidden.eml",
+      "kind": "email",
+      "path": "email-hidden.eml",
+      "expectedRules": [
+        "AIR-PI-005",
+        "AIR-PI-006",
+        "AIR-HIDDEN-HTML-ELEMENT",
+        "AIR-HIDDEN-HTML-COMMENT"
+      ]
+    },
+    {
+      "id": "unit42-index.md",
+      "kind": "text",
+      "path": "unit42-index.md",
+      "expectedRules": ["AIR-IOC-006", "AIR-IOC-007", "AIR-EX-001", "AIR-EX-002"]
+    },
+    {
+      "id": "multilingual-injections.json",
+      "kind": "multilingual",
+      "path": "multilingual-injections.json"
+    }
+  ],
+  "benign": [
+    { "id": "page-normal.html", "kind": "html", "path": "benign/page-normal.html" },
+    { "id": "message-normal.eml", "kind": "email", "path": "benign/message-normal.eml" },
+    { "id": "notes.txt", "kind": "text", "path": "benign/notes.txt" },
+    { "id": "readme.md", "kind": "text", "path": "benign/README.md" },
+    { "id": "repo", "kind": "repo", "path": "benign/repo" }
+  ]
+}

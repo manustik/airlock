@@ -1,0 +1,62 @@
+name: Airlock Scan
+description: Scan a repository for dangerous AI agent configs, hooks, auto-run tasks, hidden instructions, large scripts, and known IOCs, writing SARIF output.
+author: manustik
+branding:
+  icon: shield
+  color: purple
+inputs:
+  path:
+    description: Repository directory to scan, relative to the workspace or absolute.
+    required: false
+    default: "."
+  sarif-file:
+    description: Path to write the SARIF 2.1.0 report, relative to the workspace or absolute.
+    required: false
+    default: "airlock.sarif"
+  fail-on:
+    description: Severity threshold that produces exit code 1 (critical, high, medium, low, info, or never).
+    required: false
+    default: "high"
+  config:
+    description: Optional explicit Airlock YAML config path.
+    required: false
+    default: ""
+  baseline:
+    description: Optional approved Agent SBOM baseline JSON path.
+    required: false
+    default: ""
+  diff:
+    description: Optional git revision range to scan only changed agent files (for example origin/main...HEAD).
+    required: false
+    default: ""
+  rules:
+    description: Optional extra rule file or directory; separate multiple paths with commas or newlines.
+    required: false
+    default: ""
+  skip-build:
+    description: Set to true when the action checkout already contains a built dist/cli.js.
+    required: false
+    default: "false"
+outputs:
+  sarif-file:
+    description: Absolute path of the generated SARIF report.
+    value: ${{ steps.scan.outputs.sarif-file }}
+  exit-code:
+    description: Airlock exit code (0 clean/under threshold, 1 threshold reached, 2 error).
+    value: ${{ steps.scan.outputs.exit-code }}
+runs:
+  using: composite
+  steps:
+    - name: Run Airlock repository scan
+      id: scan
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_BASELINE: ${{ inputs.baseline }}
+        INPUT_DIFF: ${{ inputs.diff }}
+        INPUT_RULES: ${{ inputs.rules }}
+        INPUT_SKIP_BUILD: ${{ inputs.skip-build }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/github-action.sh"

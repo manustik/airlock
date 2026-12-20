@@ -24,6 +24,7 @@ pnpm audit --audit-level=high
 pnpm typecheck
 pnpm test
 pnpm build
+pnpm benchmark:corpus
 pnpm verify:publish-safety
 node dist/cli.js scan repo . --fail-on high
 node dist/cli.js --version

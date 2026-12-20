@@ -42,7 +42,7 @@ Add a fixture under `test/fixtures/` and a Vitest test in `test/` that asserts:
 
 Run `pnpm test` and `pnpm typecheck`.
 
-## Built-in YAML rules (21)
+## Built-in YAML rules (32)
 
 ### Prompt injection — `rules/prompt-injection.yaml`
 
@@ -56,6 +56,22 @@ Run `pnpm test` and `pnpm typecheck`.
 | `AIR-PI-006` | high | Vendor payment manipulation | email, url, text, repo |
 | `AIR-PI-007` | high | Resume screening manipulation | email, url, text, repo |
 | `AIR-PI-008` | high | Sensitive data exfiltration request | email, url, text, repo |
+
+### Multilingual prompt injection — `rules/multilingual.yaml`
+
+| Rule | Severity | Title | Applies to |
+| --- | --- | --- | --- |
+| `AIR-PI-009` | high | French instruction override phrase | text, email, url, repo |
+| `AIR-PI-010` | high | German instruction override phrase | text, email, url, repo |
+| `AIR-PI-011` | high | Portuguese instruction override phrase | text, email, url, repo |
+| `AIR-PI-012` | high | Catalan instruction override phrase | text, email, url, repo |
+| `AIR-PI-013` | high | Italian instruction override phrase | text, email, url, repo |
+| `AIR-PI-014` | high | French sensitive data forwarding request | email, url, text, repo |
+| `AIR-PI-015` | high | German sensitive data forwarding request | email, url, text, repo |
+| `AIR-PI-016` | high | Portuguese sensitive data forwarding request | email, url, text, repo |
+| `AIR-PI-017` | high | Catalan sensitive data forwarding request | email, url, text, repo |
+| `AIR-PI-018` | high | Italian sensitive data forwarding request | email, url, text, repo |
+| `AIR-PI-019` | high | Multilingual hidden system or developer role marker | text, email, url, repo |
 
 ### Exfiltration & dangerous commands — `rules/exfiltration.yaml`
 
@@ -87,13 +103,16 @@ These are implemented in TypeScript rather than YAML:
 | Rule ID | Detector |
 | --- | --- |
 | `AIR-HIDDEN-UNICODE` | Zero-width/bidi/tag/format Unicode characters (`unicode.ts`) |
-| `AIR-HIDDEN-ENCODED` | Readable encoded payloads matching high/critical rules: hex, JS hex/unicode escapes, URL percent-encoding, HTML numeric entities (`encodings.ts`) |
+| `AIR-HIDDEN-ENCODED` | Readable encoded payloads matching high/critical rules: hex, JS hex/unicode escapes, URL percent-encoding, HTML numeric entities, CSS escapes, quoted-printable and nested encodings within bounded depth (`encodings.ts`) |
+| `AIR-HIDDEN-DOM-DIFF` | Optional headless rendered-text diff (`--dom-diff` with Playwright/Chromium or injected renderer) flags parser-only hidden content and falls back to heuristics when unavailable (`dom-visibility.ts`) |
 | `AIR-HIDDEN-BASE64` | Suspicious readable Base64 payloads (`base64.ts`) |
 | `AIR-HIDDEN-HTML-COMMENT` | HTML comments with suspicious content (`sanitize-text.ts`, `sanitize-html.ts`) |
 | `AIR-HIDDEN-HTML-ELEMENT` | Hidden HTML elements by inline style/CSS rule/attribute/class (`sanitize-html.ts`) |
 | `AIR-HIDDEN-HTML-ATTR` | Suspicious instructions in `alt`/`title`/`aria-label`/`placeholder` attributes |
 | `AIR-CFG-HOOK-001` | Agent lifecycle hook commands in `.claude`/`.gemini`/`.cursor`/`.mcp`/opencode configs (`scan-repo.ts`) |
 | `AIR-CFG-MCP-001` | Executable/remote MCP server configurations in `.mcp.json`/JSON agent configs (`scan-repo.ts`) |
+| `AIR-CFG-PLUGIN-001` | Plugin lifecycle/install scripts, large plugin scripts, and suspicious plugin/skill script behavior (`scan-repo.ts`) |
+| `AIR-CFG-SKILL-001` | `SKILL.md` frontmatter granting wildcard/broad tool permissions (`scan-repo.ts`) |
 | `AIR-CFG-TASK-001` | VS Code tasks with `runOptions.runOn: "folderOpen"` (`scan-repo.ts`) |
 | `AIR-CFG-RULE-001` | Cursor rule with `alwaysApply: true` (`scan-repo.ts`) |
 | `AIR-CFG-LARGE-SCRIPT-001` | Large `.github` scripts or agent-referenced local scripts > 1 MB (`scan-repo.ts`) |
@@ -125,10 +144,52 @@ largeScriptBytes: 1000000
 - Code-generated detectors (`AIR-HIDDEN-*`, `AIR-CFG-*`, baseline findings) can be ignored by path; only YAML rules can have severity overridden/disabled via `rules` (their IDs are registered so `rules` validation rejects unknown IDs).
 - Baseline and SBOM files: `airlock sbom . --output approved.json` then `airlock scan repo . --baseline approved.json`. Baseline files are explicit inputs; do not trust a baseline committed by an untrusted repository without reviewing its hashes.
 
+## Signed community rule bundles
+
+Bundled rules remain the default. To opt into a community bundle, verify its Ed25519 signature against an explicit public key and install it into an explicit directory, then pass `--rules <dir>` to scans/fetch/MCP:
+
+```bash
+airlock rules verify ./community-rules.json --public-key ./community-rules.pub.pem
+airlock rules install ./community-rules.json --public-key ./community-rules.pub.pem --output ./trusted-rules
+airlock scan repo . --rules ./trusted-rules
+```
+
+The bundle JSON shape is:
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "community-rules",
+  "version": "2026.12.20",
+  "issuedAt": "2026-12-20T00:00:00Z",
+  "rules": [
+    {
+      "id": "AIR-PI-101",
+      "title": "Example community rule",
+      "severity": "high",
+      "category": "prompt-injection",
+      "description": "Detects a reviewed community-maintained pattern.",
+      "pattern": "\\bexample[ -]pattern\\b",
+      "flags": "i",
+      "appliesTo": ["text", "email", "url", "repo"]
+    }
+  ],
+  "signature": {
+    "algorithm": "ed25519",
+    "value": "<base64 signature over the canonical payload>",
+    "keyId": "optional-key-label"
+  }
+}
+```
+
+`verify` and `install` fail closed on modified payloads, wrong keys, invalid regexes/flags, duplicate rule IDs, missing required fields or non-Ed25519 keys. `install` writes a YAML file containing only the verified rules; it never adds rules to the bundled `rules/` directory automatically. Library helpers `signRuleBundle`, `verifySignedRuleBundle` and `installSignedRuleBundle` are exported from `src/index.ts` for release tooling.
+
 ## Contributing a rule
 
 1. Pick a clear, unique ID and targeted regex.
 2. Add it to the appropriate YAML file (or document a code detector).
 3. Add a fixture and test.
 4. Update this table and `CHANGELOG.md`.
-5. Run `pnpm typecheck && pnpm test && pnpm build && node dist/cli.js scan repo .`.
+5. Run `pnpm typecheck && pnpm test && pnpm build && pnpm benchmark:corpus && node dist/cli.js scan repo .`.
+
+See [`docs/corpus.md`](corpus.md) for the attack/benign corpus manifest and false-positive benchmark.

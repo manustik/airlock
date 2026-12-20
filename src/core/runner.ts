@@ -16,8 +16,15 @@ import { execFile } from 'node:child_process';
 import type { FileKind } from './scan-repo.js';
 import { collectAgentFiles } from './scan-repo.js';
 import { appendAuditEvent } from './audit.js';
+import {
+  hasConfigChanges,
+  snapshotAgentConfig,
+  startConfigWatcher,
+  type ConfigChangeSummary,
+} from './config-watch.js';
 import { EGRESS_PROXY_SCRIPT } from './egress-proxy.js';
 import { GIT_GUARD_SCRIPT } from './git-guard.js';
+import { diffAgainstBaseline, generateAgentSbom, readBaselineFile } from './sbom.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -41,6 +48,7 @@ export interface RunAgentOptions {
   agentArgs?: string[];
   image?: string;
   profile?: RunProfile;
+  trustedBaseline?: string;
   runtime?: ContainerRuntimePreference;
   stateDir?: string;
   dryRun?: boolean;
@@ -54,6 +62,7 @@ export interface RunAgentOptions {
   memory?: string;
   cpus?: string;
   pidsLimit?: number;
+  configWatchIntervalMs?: number;
 }
 
 export interface QuarantineRecord {
@@ -90,6 +99,7 @@ export interface SandboxPlan {
   allowedRemotes: string[];
   envNames: string[];
   warnings: string[];
+  trustedBaseline?: string;
 }
 
 export interface RunAgentResult {
@@ -704,6 +714,47 @@ export async function runAgent(
 ): Promise<RunAgentResult> {
   const profile = normalizeProfile(options.profile);
   const repoDir = path.resolve(options.repoPath);
+  if (options.trustedBaseline && profile !== 'trusted') {
+    throw new Error('--trusted-baseline requires --profile trusted.');
+  }
+  let trustedBaselineInfo:
+    | {
+        baselinePath: string;
+        added: string[];
+        changed: string[];
+        removed: string[];
+        unchanged: number;
+      }
+    | undefined;
+  if (profile === 'trusted' && options.trustedBaseline) {
+    const baselinePath = path.resolve(options.trustedBaseline);
+    const baseline = await readBaselineFile(baselinePath);
+    const current = await generateAgentSbom(repoDir);
+    const diff = diffAgainstBaseline(current, baseline);
+    const mismatch = {
+      added: diff.added.map((entry) => entry.path),
+      changed: diff.changed.map((change) => change.path),
+      removed: diff.removed.map((entry) => entry.path),
+      unchanged: diff.unchanged,
+    };
+    if (
+      mismatch.added.length > 0 ||
+      mismatch.changed.length > 0 ||
+      mismatch.removed.length > 0
+    ) {
+      const details = [
+        mismatch.added.length ? `added: ${mismatch.added.join(', ')}` : '',
+        mismatch.changed.length ? `changed: ${mismatch.changed.join(', ')}` : '',
+        mismatch.removed.length ? `removed: ${mismatch.removed.join(', ')}` : '',
+      ]
+        .filter(Boolean)
+        .join('; ');
+      throw new Error(
+        `Trusted config baseline mismatch (${details}). Review the agent surfaces, regenerate the approved baseline with "airlock sbom ${repoDir}", and retry.`,
+      );
+    }
+    trustedBaselineInfo = { baselinePath, ...mismatch };
+  }
   const baseStateDir = path.resolve(
     options.stateDir ?? path.join(os.homedir(), '.airlock'),
   );
@@ -723,6 +774,11 @@ export async function runAgent(
   const runtime = detectContainerRuntime(options.runtime ?? 'auto', dryRun);
   const image = options.image ?? 'airlock-agent:latest';
   const warnings: string[] = [];
+  if (profile === 'trusted' && !options.trustedBaseline) {
+    warnings.push(
+      'Trusted profile has no --trusted-baseline: project agent configs are not pinned to an approved SBOM.',
+    );
+  }
 
   const prepared = await prepareRunWorkspace(
     repoDir,
@@ -738,6 +794,17 @@ export async function runAgent(
     repoPath: repoDir,
     image,
   });
+  if (trustedBaselineInfo) {
+    await appendAuditEvent(auditPath, 'trusted_baseline_checked', {
+      runId: prepared.runId,
+      baselinePath: trustedBaselineInfo.baselinePath,
+      unchanged: trustedBaselineInfo.unchanged,
+      added: trustedBaselineInfo.added,
+      changed: trustedBaselineInfo.changed,
+      removed: trustedBaselineInfo.removed,
+      valid: true,
+    });
+  }
 
   const workspaceIsGit = await stat(path.join(prepared.workspaceDir, '.git'))
     .then((info) => info.isDirectory())
@@ -812,6 +879,7 @@ export async function runAgent(
     quarantine: prepared.quarantine,
     allowPush,
     allowedRemotes,
+    ...(trustedBaselineInfo ? { trustedBaseline: trustedBaselineInfo.baselinePath } : {}),
   };
 
   const built = buildRuntimeArguments({
@@ -882,6 +950,34 @@ export async function runAgent(
 
   let proxy: { networkName: string; proxyName: string } | null = null;
   let exitCode: number;
+  let configWatcher: { stop(): Promise<void> } | undefined;
+  let configChange: ConfigChangeSummary | undefined;
+  let configChangeAudit: Promise<void> = Promise.resolve();
+  let runningChild: ReturnType<typeof spawn> | undefined;
+  if (profile === 'trusted') {
+    const initialConfig = await snapshotAgentConfig(prepared.workspaceDir);
+    const intervalMs =
+      options.configWatchIntervalMs ??
+      Number(process.env.AIRLOCK_CONFIG_WATCH_INTERVAL_MS ?? 1000);
+    configWatcher = startConfigWatcher(prepared.workspaceDir, initialConfig, {
+      intervalMs: Number.isFinite(intervalMs) && intervalMs > 0 ? intervalMs : 1000,
+      onChange: (changes) => {
+        configChange = changes;
+        warnings.push(
+          'Agent configuration changed during the trusted session; the session was stopped for review.',
+        );
+        configChangeAudit = appendAuditEvent(auditPath, 'trusted_config_changed', {
+          runId: prepared.runId,
+          added: changes.added,
+          changed: changes.changed,
+          removed: changes.removed,
+        }).then(() => undefined);
+        if (runningChild && !runningChild.killed) {
+          runningChild.kill('SIGTERM');
+        }
+      },
+    });
+  }
   try {
     if (network === 'proxy' && internalNetworkName && proxyContainerName && egressLogPath) {
       proxy = await startEgressProxy({
@@ -903,13 +999,16 @@ export async function runAgent(
     }
     exitCode = await new Promise<number>((resolve, reject) => {
       const child = spawn(runtime, built.args, { stdio: 'inherit' });
+      runningChild = child;
       child.on('error', (error) => reject(error));
       child.on('exit', (code, signal) => {
-        if (signal) resolve(124);
-        else resolve(code ?? 1);
+        if (signal) resolve(configChange ? 1 : 124);
+        else resolve(configChange && code === 0 ? 1 : (code ?? 1));
       });
     });
   } catch (error) {
+    await configWatcher?.stop();
+    await configChangeAudit;
     await stopEgressProxy(runtime, proxy);
     if (network === 'proxy' && egressLogPath) {
       const summary = await summarizeEgressLog(egressLogPath);
@@ -925,6 +1024,9 @@ export async function runAgent(
     });
     throw error;
   }
+  await configWatcher?.stop();
+  await configChangeAudit;
+  if (configChange && exitCode === 0) exitCode = 1;
 
   if (proxy) {
     await stopEgressProxy(runtime, proxy);
@@ -940,6 +1042,15 @@ export async function runAgent(
   await appendAuditEvent(auditPath, 'session_finished', {
     runId: prepared.runId,
     exitCode,
+    ...(configChange
+      ? {
+          configChanged: {
+            added: configChange.added,
+            changed: configChange.changed,
+            removed: configChange.removed,
+          },
+        }
+      : {}),
   });
   return { exitCode, dryRun: false, plan };
 }
