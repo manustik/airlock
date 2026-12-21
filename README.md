@@ -54,6 +54,7 @@ The full analysis of the source video and incidents is captured in [`docs/archit
 - **Cursor rule detection:** flags `alwaysApply: true`.
 - **VS Code task detection:** flags tasks with `runOptions.runOn: "folderOpen"`.
 - **Large script detection:** flags `.github/setup.js`, plugin/skill scripts and agent-referenced local scripts larger than 1 MB (the AI Hulud loader pattern), even when content scanning is skipped for size.
+- **External reference detection:** flags risky external URLs in agent instructions, skills and Cursor rules (`AIR-CFG-EXT-001`): downloadable instruction/code files, raw/paste hosts, direct IP hosts, URL shorteners, URLs with embedded credentials, URLs near fetch/execute commands, or URLs referenced as instructions or rules.
 - **Hidden content & IOC scanning:** runs the full sanitizer/rules on every agent surface.
 - **Agent SBOM:** `airlock sbom [path]` emits a JSON inventory of agent surfaces with kinds, sizes and SHA-256 hashes.
 - **Baseline pinning:** `airlock scan repo . --baseline approved-sbom.json` flags new/changed/removed agent files with `AIR-CFG-BASELINE-*` findings.

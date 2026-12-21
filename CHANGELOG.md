@@ -5,6 +5,7 @@ All notable changes to Airlock are documented here. The format is based on [Keep
 ## [Unreleased]
 
 ### Added
+- **External reference detection (`AIR-CFG-EXT-001`):** repository scans now inspect agent instruction files, skills and Cursor rules for risky external URLs (`.md`/`.txt`/config/script files, raw/paste hosts, direct IP hosts, URL shorteners, embedded credentials, fetch/execute commands nearby, or URLs referenced as instructions/rules) and report medium/high findings with risk reasons and metadata; benign documentation links and loopback URLs stay quiet. Tests cover positive/negative cases and config ignores.
 - **Multilingual detection rules:** 11 new `AIR-PI-*` rules for French, German, Portuguese, Catalan and Italian instruction overrides, data forwarding requests and hidden role markers (`rules/multilingual.yaml`), with positive/negative fixtures and tests.
 - **Attack and benign corpus benchmark:** committed benign repository/HTML/email/text fixtures, `test/fixtures/corpus-manifest.json`, `runCorpusBenchmark` library helper, `pnpm benchmark:corpus` / `scripts/corpus-benchmark.mjs` per-rule report with failure exit code, and `docs/corpus.md`.
 - **MCP client setup guides:** `docs/mcp-clients.md` with setup snippets for Claude Code/Desktop, Cursor, Codex CLI and opencode, linked from README, with JSON snippet validation tests.

@@ -115,6 +115,7 @@ These are implemented in TypeScript rather than YAML:
 | `AIR-CFG-SKILL-001` | `SKILL.md` frontmatter granting wildcard/broad tool permissions (`scan-repo.ts`) |
 | `AIR-CFG-TASK-001` | VS Code tasks with `runOptions.runOn: "folderOpen"` (`scan-repo.ts`) |
 | `AIR-CFG-RULE-001` | Cursor rule with `alwaysApply: true` (`scan-repo.ts`) |
+| `AIR-CFG-EXT-001` | Risky external URLs referenced by agent instructions/skills/Cursor rules (instruction or code file URLs, raw/paste hosts, direct IP hosts, URL shorteners, credentials in URL, fetch/execute commands nearby, or instruction/rule context) (`scan-repo.ts`) |
 | `AIR-CFG-LARGE-SCRIPT-001` | Large `.github` scripts or agent-referenced local scripts > 1 MB (`scan-repo.ts`) |
 | `AIR-CFG-JSON-001` | Unparseable agent config JSON (`scan-repo.ts`) |
 | `AIR-CFG-BASELINE-NEW` | New agent surface not present in the approved SBOM baseline (high) |
