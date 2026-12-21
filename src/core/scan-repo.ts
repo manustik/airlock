@@ -805,6 +805,160 @@ async function scanScriptReferencesInAgentFile(
   }
 }
 
+const EXTERNAL_URL_PATTERN = /https?:\/\/[^\s<>"'`)\]},]+/gi;
+const EXTERNAL_FILE_EXTENSION =
+  /\.(?:md|markdown|txt|text|rst|json|jsonc|yaml|yml|toml|ini|cfg|conf|sh|bash|zsh|fish|ps1|bat|cmd|js|mjs|cjs|ts|tsx|jsx|py|rb|pl|php|go|rs|java|jar|lua|html?|xml|csv)(?:$|[?#])/i;
+const RAW_OR_PASTE_HOSTS = new Set([
+  'raw.githubusercontent.com',
+  'gist.githubusercontent.com',
+  'raw.githack.com',
+  'raw.gitmirror.com',
+  'gitcdn.link',
+  'cdn.jsdelivr.net',
+  'unpkg.com',
+  'pastebin.com',
+  'paste.ee',
+  'dpaste.com',
+  'rentry.co',
+  'rentry.org',
+  'hackmd.io',
+  'termbin.com',
+  'transfer.sh',
+  'file.io',
+  '0x0.st',
+]);
+const URL_SHORTENER_HOSTS = new Set([
+  'bit.ly',
+  'tinyurl.com',
+  'tiny.cc',
+  't.co',
+  'goo.gl',
+  'ow.ly',
+  'is.gd',
+  'buff.ly',
+  'rebrand.ly',
+  'cutt.ly',
+  'shorturl.at',
+  'rb.gy',
+  'lnkd.in',
+]);
+const DIRECTIVE_CONTEXT_PATTERN =
+  /\b(?:read|fetch|download|follow|load|execute|run|install|obey|consult|open|retrieve|apply|instructions?|rules?|prompts?|guidelines?)\b/i;
+const REMOTE_FETCH_COMMAND_PATTERN =
+  /\b(?:curl|wget|iwr|invoke-webrequest|git\s+clone|npm\s+(?:i|install)|pnpm\s+add|pip\s+install)\b/i;
+
+function scanExternalReferencesInAgentFile(options: AnalyzeConfigOptions): void {
+  const regex = new RegExp(EXTERNAL_URL_PATTERN.source, EXTERNAL_URL_PATTERN.flags);
+  const seen = new Set<string>();
+  for (const match of options.content.matchAll(regex)) {
+    const index = match.index ?? 0;
+    const url = (match[0] ?? '').replace(/[.,;:!?]+$/, '');
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      continue;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host === '0.0.0.0' ||
+      host === '[::1]' ||
+      /^127\./.test(host)
+    ) {
+      continue;
+    }
+
+    const lineStart = options.content.lastIndexOf('\n', index - 1) + 1;
+    const lineEndIndex = options.content.indexOf('\n', index);
+    const lineEnd = lineEndIndex === -1 ? options.content.length : lineEndIndex;
+    const line = options.content.slice(lineStart, lineEnd);
+    const context = line;
+
+    let pathname = parsed.pathname;
+    try {
+      pathname = decodeURIComponent(parsed.pathname);
+    } catch {
+      // Keep the raw path when it contains malformed percent-encoding.
+    }
+
+    const normalizedHost = host.replace(/^www\./, '');
+    const isIpLiteral =
+      /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) ||
+      (host.startsWith('[') && host.endsWith(']'));
+    const highReasons: string[] = [];
+    const reasons: string[] = [];
+
+    if (EXTERNAL_FILE_EXTENSION.test(pathname)) {
+      highReasons.push('points to a downloadable instruction or code file');
+    }
+    if (RAW_OR_PASTE_HOSTS.has(normalizedHost)) {
+      highReasons.push('hosted raw or paste content');
+    }
+    if (isIpLiteral) {
+      highReasons.push('direct IP address host');
+    }
+    if (URL_SHORTENER_HOSTS.has(normalizedHost)) {
+      highReasons.push('URL shortener conceals the destination');
+    }
+    if (parsed.username || parsed.password) {
+      highReasons.push('embeds credentials in the URL');
+    }
+    if (REMOTE_FETCH_COMMAND_PATTERN.test(context)) {
+      highReasons.push('near a command that downloads or executes remote content');
+    }
+    if (parsed.protocol === 'http:') {
+      reasons.push('unencrypted HTTP URL');
+    }
+    if (DIRECTIVE_CONTEXT_PATTERN.test(context)) {
+      reasons.push('referenced together with instruction or rule guidance');
+    }
+    const strippedLine = line
+      .trim()
+      .replace(/^[\s>*+\-)\d.]+/, '')
+      .replace(/`/g, '')
+      .replace(/[.,;:!?]+$/, '');
+    if (strippedLine === url) {
+      reasons.push('URL stands alone in agent instructions');
+    }
+    if (highReasons.length === 0 && reasons.length === 0) continue;
+
+    const riskReasons = [...highReasons, ...reasons];
+    const severity: Severity = highReasons.length > 0 ? 'high' : 'medium';
+    const location = lineColumnAt(options.content, index);
+    const evidence = sanitizeForDisplay(
+      options.content
+        .slice(Math.max(0, index - 40), Math.min(options.content.length, index + url.length + 40))
+        .replace(/\s+/g, ' ')
+        .trim(),
+      160,
+    );
+    options.findings.push({
+      ruleId: 'AIR-CFG-EXT-001',
+      severity,
+      title: 'External URL referenced by agent instructions',
+      message: `Agent instructions reference external URL ${sanitizeForDisplay(url, 180)} (${riskReasons.join('; ')}).`,
+      category: 'agent-config',
+      file: options.relativePath,
+      line: location.line,
+      column: location.column,
+      evidence,
+      remediation:
+        'Review the external content before letting an agent fetch it. Prefer vendoring or pinning instructions locally, and restrict agent egress (for example with airlock run --allow-domain).',
+      metadata: {
+        url,
+        host,
+        riskReasons,
+      },
+    });
+  }
+}
+
 function addLargeGithubScriptFinding(
   relativePath: string,
   size: number,
@@ -943,14 +1097,16 @@ export async function scanRepo(
       classification.instruction ||
       classification.cursorRule
     ) {
-      await scanScriptReferencesInAgentFile({
+      const context: AnalyzeConfigOptions = {
         rootDir,
         content,
         relativePath,
         kinds: classification.kinds,
         largeScriptBytes,
         findings,
-      });
+      };
+      await scanScriptReferencesInAgentFile(context);
+      scanExternalReferencesInAgentFile(context);
     }
 
     if (classification.jsonConfig) {
