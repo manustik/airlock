@@ -2,7 +2,10 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
-use airlock_core::{load_builtin_rules, sanitize_text, SanitizeTextOptions, Severity, TargetKind};
+use airlock_core::{
+    load_builtin_rules, sanitize_email, sanitize_html, sanitize_text, SanitizeEmailOptions,
+    SanitizeHtmlOptions, SanitizeTextOptions, Severity, TargetKind,
+};
 use serde::Deserialize;
 
 fn fixtures_dir() -> std::path::PathBuf {
@@ -22,6 +25,38 @@ struct Injection {
 struct MultilingualFixture {
     injections: Vec<Injection>,
     benign: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CorpusEntry {
+    id: String,
+    kind: String,
+    path: String,
+    #[serde(rename = "expectedRules")]
+    expected_rules: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CorpusManifest {
+    attacks: Vec<CorpusEntry>,
+    benign: Vec<CorpusEntry>,
+}
+
+fn corpus_findings(
+    kind: &str,
+    raw: &str,
+    rules: &[airlock_core::CompiledRule],
+) -> Vec<airlock_core::Finding> {
+    match kind {
+        "html" => sanitize_html(raw, SanitizeHtmlOptions::new(TargetKind::Url, rules)).findings,
+        "email" => {
+            sanitize_email(raw, SanitizeEmailOptions::new(rules))
+                .expect("parse email fixture")
+                .findings
+        }
+        "text" => sanitize_text(raw, SanitizeTextOptions::new(TargetKind::Text, rules)).findings,
+        other => panic!("unsupported corpus kind {other}"),
+    }
 }
 
 #[test]
@@ -103,6 +138,71 @@ fn unit42_fixture_matches_typescript_expectations() {
         .find(|finding| finding.rule_id == "AIR-IOC-006")
         .expect("AIR-IOC-006");
     assert_eq!(ioc.severity, Severity::Critical);
+}
+
+#[test]
+fn corpus_fixtures_match_typescript_expectations() {
+    let rules = load_builtin_rules().expect("load rules");
+    let fixtures = fixtures_dir();
+    let manifest_raw =
+        fs::read_to_string(fixtures.join("corpus-manifest.json")).expect("read corpus manifest");
+    let manifest: CorpusManifest =
+        serde_json::from_str(&manifest_raw).expect("parse corpus manifest");
+
+    for entry in &manifest.attacks {
+        let raw = fs::read_to_string(fixtures.join(&entry.path)).expect("read attack fixture");
+        if entry.kind == "multilingual" {
+            let data: MultilingualFixture =
+                serde_json::from_str(&raw).expect("parse multilingual fixture");
+            for sample in data.injections {
+                let result = sanitize_text(
+                    &sample.text,
+                    SanitizeTextOptions::new(TargetKind::Text, &rules),
+                );
+                assert!(
+                    result
+                        .findings
+                        .iter()
+                        .any(|finding| finding.rule_id == sample.rule_id),
+                    "{} missing {}",
+                    entry.id,
+                    sample.rule_id
+                );
+            }
+            continue;
+        }
+        let findings = corpus_findings(&entry.kind, &raw, &rules);
+        for expected in entry.expected_rules.as_deref().unwrap_or(&[]) {
+            assert!(
+                findings.iter().any(|finding| &finding.rule_id == expected),
+                "{} missing expected rule {expected}; got {:?}",
+                entry.id,
+                findings
+                    .iter()
+                    .map(|finding| finding.rule_id.as_str())
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+
+    for entry in &manifest.benign {
+        if entry.kind == "repo" {
+            // Repository scanner parity lands in Phase 3.
+            continue;
+        }
+        let raw = fs::read_to_string(fixtures.join(&entry.path)).expect("read benign fixture");
+        let findings = corpus_findings(&entry.kind, &raw, &rules);
+        let high_or_critical: Vec<_> = findings
+            .iter()
+            .filter(|finding| matches!(finding.severity, Severity::High | Severity::Critical))
+            .collect();
+        assert!(
+            high_or_critical.is_empty(),
+            "benign fixture {} produced high/critical findings: {:?}",
+            entry.id,
+            high_or_critical
+        );
+    }
 }
 
 #[test]

@@ -32,8 +32,8 @@ rust/
 | --- | --- | --- |
 | 0. Foundation | Cargo workspace, `airlock-core` types/text/Unicode primitives, unit tests, `rust` CI job, migration plan | Done |
 | 1. Rules & text pipeline | YAML rule loading/validation, rule matcher/redaction, Base64/encoded payloads, comments, `sanitize_text` with parity tests against TS fixtures | Done |
-| 2. HTML & email | html5ever/htmlparser-equivalent sanitizer, DOM heuristics, email/attachment parsing and scanning; corpus benchmark parity | Next |
-| 3. Repository surfaces | `scan_repo` detectors, SBOM/baseline/diff, incident scan, signed rule bundles, config/policy | Planned |
+| 2. HTML & email | html5ever/htmlparser-equivalent sanitizer, DOM heuristics, email/attachment parsing and scanning; corpus benchmark parity | Done |
+| 3. Repository surfaces | `scan_repo` detectors, SBOM/baseline/diff, incident scan, signed rule bundles, config/policy | Next |
 | 4. CLI compatibility | `clap` CLI and JSON/text/Markdown/SARIF outputs, `scan`/`sbom`/`rules`/`incident`/`audit`/`fetch` commands, published binary | Planned |
 | 5. Runner & MCP | Docker/Podman orchestration, Safe Runner policies/audit, Rust egress proxy, MCP server, GitHub Action wrapper | Planned |
 | 6. Cutover | Replace npm entry point with Rust binary distribution, keep compatibility tests, archive TypeScript implementation | Planned |
@@ -47,6 +47,8 @@ To keep one shared YAML rule format that works in both the Node/JavaScript match
 - Rust parses YAML with the maintained `yaml_serde` crate (replacing the deprecated `serde_yaml`).
 
 Phase 1 status: shared YAML loading/validation, matcher/redaction, HTML comments, hidden Base64/encoded-payload detection, and `sanitize_text` parity are implemented in `airlock-core` (34 Rust tests including multilingual/Unit 42 fixture parity and large-whitespace robustness). No backtracking regex engine dependency remains.
+
+Phase 2 status: `sanitize_html` (html5ever DOM walk, CSS/selector hidden heuristics, attribute/comment/raw-IOC/raw-Base64 scanning, text normalization), the optional DOM visibility diff (`DomRenderer` trait + `sanitize_html_with_dom_diff`), `sanitize_email` (mail-parser MIME parsing, HTML/plain bodies, attachment risk typing and in-memory text/HTML attachment scanning, `build_email_untrusted_content`, SHA-256) are implemented. The shared corpus fixtures (HTML, email, multilingual, text attacks and benign samples; repository fixture deferred to Phase 3) plus DOM/email unit tests pass: 42 unit + 5 parity tests. The browser/Playwright renderer implementation itself remains a Phase 5 wiring task; the Rust core accepts any synchronous renderer implementation.
 
 ## Parity strategy
 
@@ -64,4 +66,4 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all --check
 ```
 
-On Windows without Visual Studio C++ Build Tools, install the GNU Rust toolchain (`rustup toolchain install stable-x86_64-pc-windows-gnu` and `rustup default stable-x86_64-pc-windows-gnu`) to build/test locally; Linux CI uses the standard stable toolchain.
+On Windows without Visual Studio C++ Build Tools, install the GNU Rust toolchain (`rustup toolchain install stable-x86_64-pc-windows-gnu` and `rustup default stable-x86_64-pc-windows-gnu`) plus a MinGW-w64 binutils/gcc distribution (for example WinLibs) on `PATH` so its `as.exe` is available to the self-contained linker; Linux CI uses the standard stable toolchain.
