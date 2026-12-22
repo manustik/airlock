@@ -30,9 +30,9 @@ rust/
 
 | Phase | Scope | Status |
 | --- | --- | --- |
-| 0. Foundation | Cargo workspace, `airlock-core` types/text/Unicode primitives, unit tests, `rust` CI job, migration plan | **In progress (this PR)** |
-| 1. Rules & text pipeline | YAML rule loading/validation, rule matcher/redaction, Base64/encoded payloads, comments, `sanitize_text` with parity tests against TS fixtures | Planned next |
-| 2. HTML & email | html5ever/htmlparser-equivalent sanitizer, DOM heuristics, email/attachment parsing and scanning; corpus benchmark parity | Planned |
+| 0. Foundation | Cargo workspace, `airlock-core` types/text/Unicode primitives, unit tests, `rust` CI job, migration plan | Done |
+| 1. Rules & text pipeline | YAML rule loading/validation, rule matcher/redaction, Base64/encoded payloads, comments, `sanitize_text` with parity tests against TS fixtures | Done |
+| 2. HTML & email | html5ever/htmlparser-equivalent sanitizer, DOM heuristics, email/attachment parsing and scanning; corpus benchmark parity | Next |
 | 3. Repository surfaces | `scan_repo` detectors, SBOM/baseline/diff, incident scan, signed rule bundles, config/policy | Planned |
 | 4. CLI compatibility | `clap` CLI and JSON/text/Markdown/SARIF outputs, `scan`/`sbom`/`rules`/`incident`/`audit`/`fetch` commands, published binary | Planned |
 | 5. Runner & MCP | Docker/Podman orchestration, Safe Runner policies/audit, Rust egress proxy, MCP server, GitHub Action wrapper | Planned |
@@ -40,11 +40,15 @@ rust/
 
 ## Rule compatibility note
 
-The bundled multilingual rules currently use JavaScript lookbehind/lookahead assertions (`(?<![\p{L}])`, `(?![\p{L}])`). Rust's `regex` crate intentionally does not support lookaround. During Phase 1 we will:
+The bundled multilingual rules currently use JavaScript lookbehind/lookahead assertions (`(?<![\p{L}])`, `(?![\p{L}])`). Rust's linear-time `regex` crate intentionally does not support lookaround. During Phase 1, the Rust matcher uses `fancy-regex` (which delegates ordinary patterns to `regex`) with an explicit per-match backtracking limit of 1,000,000 so the existing shared YAML rules work unchanged and parity tests can cover every rule against the attack/benign corpus.
 
-1. Prefer rewriting those patterns to lookaround-free forms (for example, explicit Unicode boundaries) while keeping one shared YAML rule format that still works in the TypeScript matcher.
-2. If a rule cannot be expressed without lookaround, isolate it behind a documented compatibility engine rather than silently lowering match guarantees.
-3. Add parity tests for every rule against the attack/benign corpus before switching the rule engine.
+Before cutting over the CLI/rule engine we should still:
+
+1. Rewrite the lookaround patterns to lookaround-free forms (for example explicit Unicode boundaries) while keeping one shared YAML rule format that works in both matchers.
+2. Prefer compiling every rule with the linear-time `regex` crate once lookarounds are gone, and document any rule that still needs the compatibility engine.
+3. Keep parity and ReDoS/robustness tests passing for every rule and encoded-payload path.
+
+Phase 1 status: shared YAML loading/validation, matcher/redaction, HTML comments, hidden Base64/encoded-payload detection, and `sanitize_text` parity are implemented in `airlock-core` (30 Rust tests including multilingual/Unit 42 fixture parity and large-whitespace robustness).
 
 ## Parity strategy
 
