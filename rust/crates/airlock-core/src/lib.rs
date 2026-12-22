@@ -7,24 +7,51 @@
 
 pub mod base64;
 pub mod comments;
+pub mod config;
 pub mod dom_visibility;
 pub mod encodings;
 pub mod envelope;
 pub mod error;
+pub mod incident;
+pub mod jsonc;
+mod paths;
+pub mod policy;
+pub mod rule_feed;
 pub mod rules;
 pub mod sanitize_email;
 pub mod sanitize_html;
 pub mod sanitize_text;
+pub mod sbom;
+pub mod scan_repo;
 pub mod text_utils;
 pub mod types;
 pub mod unicode;
 
 pub use base64::{scan_base64, ScanBase64Options};
 pub use comments::{extract_html_comments, strip_ranges, HtmlCommentSpan};
+pub use config::{
+    empty_config, is_finding_ignored, is_path_ignored, load_config, parse_config_object,
+    AirlockConfig, ConfigIgnoreRule, RuleOverrides,
+};
 pub use dom_visibility::{sanitize_html_with_dom_diff, DomRenderer, DomVisibilityOutcome};
 pub use encodings::{scan_encoded_payloads, ScanEncodedOptions};
 pub use envelope::{wrap_untrusted_content, WrapUntrustedContentOptions};
 pub use error::{Error, Result};
+pub use incident::{
+    scan_incident, IncidentScanOptions, IncidentScanResult, INCIDENT_RUNBOOK,
+    INCIDENT_TOKEN_WARNING,
+};
+pub use jsonc::parse_jsonc;
+pub use policy::{
+    apply_policy_to_run_options, load_policy, parse_policy_object, validate_allowed_domains,
+    validate_allowed_remotes, AirlockRunPolicy, LoadedRunPolicy, NetworkMode, PolicyEnv, PolicyGit,
+    PolicyLimits, PolicyNetwork, PolicyProfile, PolicyRuntime, RunPolicyInputs,
+};
+pub use rule_feed::{
+    canonical_rule_bundle_payload, install_signed_rule_bundle, sign_rule_bundle,
+    verify_signed_rule_bundle, InstalledRuleBundle, RuleBundlePayload, RuleBundleSignature,
+    RuleBundleVerification, SignedRuleBundle,
+};
 pub use rules::{
     apply_rule_overrides, apply_rules, builtin_rules_dir, find_redaction_spans,
     has_injection_match, load_builtin_rules, load_rules, redact_spans, CompiledRule,
@@ -35,9 +62,18 @@ pub use sanitize_email::{
 };
 pub use sanitize_html::{sanitize_html, SanitizeHtmlOptions};
 pub use sanitize_text::{analyze_text_for_suspicion, sanitize_text, SanitizeTextOptions};
+pub use sbom::{
+    create_baseline_findings, diff_against_baseline, generate_agent_sbom, get_git_changed_files,
+    read_baseline_file, sha256_hex, AgentSbom, AgentSbomEntry, AgentSbomTool, BaselineChange,
+    BaselineDiff, TOOL_NAME, TOOL_VERSION,
+};
+pub use scan_repo::{
+    classify_file, collect_agent_files, parse_json_config, scan_repo, ClassifiedFile, FileKind,
+    RepoScanResult, ScanRepoOptions, WalkedFile,
+};
 pub use text_utils::{line_column_at, sanitize_for_display, truncate_chars, LineColumn};
 pub use types::{
-    AttachmentInfo, EmailPartFindings, EmailSanitizeResult, Finding, SanitizeResult, Severity,
-    TargetKind,
+    AttachmentInfo, EmailPartFindings, EmailSanitizeResult, Finding, Risk, SanitizeResult,
+    Severity, SeverityCounts, TargetKind,
 };
 pub use unicode::{hidden_unicode_count, strip_hidden_unicode, SanitizeUnicodeOptions};

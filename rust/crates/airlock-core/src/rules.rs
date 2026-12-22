@@ -170,23 +170,13 @@ fn parse_targets(raw: Option<Vec<String>>, file: &Path, id: &str) -> Result<Vec<
     Ok(targets)
 }
 
-fn compile_regex(pattern: &str, flags: &str, file: &Path, id: &str) -> Result<Regex> {
+fn compile_rule_regex_checked(pattern: &str, flags: &str) -> std::result::Result<Regex, String> {
     if !flags.chars().all(|ch| "dgimsuvy".contains(ch)) {
-        return Err(Error::new(format!(
-            "Rule {} in {} has invalid regex flags: {}",
-            id,
-            file.display(),
-            flags
-        )));
+        return Err(format!("invalid regex flags: {flags}"));
     }
     for unsupported in ['v', 'y'] {
         if flags.contains(unsupported) {
-            return Err(Error::new(format!(
-                "Rule {} in {} uses unsupported regex flag '{}'",
-                id,
-                file.display(),
-                unsupported
-            )));
+            return Err(format!("unsupported regex flag '{unsupported}'"));
         }
     }
     let mut builder = RegexBuilder::new(pattern);
@@ -199,11 +189,22 @@ fn compile_regex(pattern: &str, flags: &str, file: &Path, id: &str) -> Result<Re
     if flags.contains('s') {
         builder.dot_matches_new_line(true);
     }
-    builder.build().map_err(|error| {
+    builder.build().map_err(|error| error.to_string())
+}
+
+/// Compiles a rule pattern with the shared flag subset (used by signed rule
+/// bundle validation as well as YAML loading).
+pub(crate) fn build_rule_regex(pattern: &str, flags: &str) -> std::result::Result<Regex, String> {
+    compile_rule_regex_checked(pattern, flags)
+}
+
+fn compile_regex(pattern: &str, flags: &str, file: &Path, id: &str) -> Result<Regex> {
+    compile_rule_regex_checked(pattern, flags).map_err(|error| {
         Error::new(format!(
-            "Rule {} in {} has invalid regex: {error}",
+            "Rule {} in {} has invalid regex: {}",
             id,
-            file.display()
+            file.display(),
+            error
         ))
     })
 }
@@ -312,8 +313,8 @@ pub fn load_builtin_rules() -> Result<Vec<CompiledRule>> {
     })
 }
 
-/// Simple picomatch-style glob matcher used for rule `fileGlobs` filtering.
-fn glob_match(pattern: &str, value: &str) -> bool {
+/// Simple picomatch-style glob matcher used for rule `fileGlobs` and config ignores.
+pub(crate) fn glob_match(pattern: &str, value: &str) -> bool {
     let pattern_chars: Vec<char> = pattern.chars().collect();
     let value_chars: Vec<char> = value.chars().collect();
     let mut memo: HashMap<(usize, usize), bool> = HashMap::new();
