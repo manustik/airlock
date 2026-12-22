@@ -102,12 +102,12 @@ fn decode_html_numeric_entities(literal: &str) -> Option<String> {
         let whole = captures.get(0)?;
         let value = captures.get(1)?.as_str();
         output.push_str(&literal[last..whole.start()]);
-        let (digits, radix) = if let Some(rest) = value.strip_prefix('x') {
-            (rest, 16)
+        let code_point = if let Some(rest) = value.strip_prefix('x') {
+            u32::from_str_radix(rest, 16).unwrap_or(0)
         } else {
-            (value, 10)
+            let digits: String = value.chars().take_while(char::is_ascii_digit).collect();
+            digits.parse::<u32>().unwrap_or(0)
         };
-        let code_point = u32::from_str_radix(digits, radix).unwrap_or(0);
         if code_point > 0 && code_point <= 0x10_FFFF {
             let ch = char::from_u32(code_point).unwrap_or('\u{FFFD}');
             output.push(ch);
@@ -757,6 +757,19 @@ mod tests {
             },
         );
         assert!(limited.findings.is_empty());
+    }
+
+    #[test]
+    fn decodes_html_entities_like_js_parse_int() {
+        assert_eq!(
+            decode_html_numeric_entities("&#12ab;").as_deref(),
+            Some("\u{000C}")
+        );
+        assert_eq!(
+            decode_html_numeric_entities("&#x1F600;").as_deref(),
+            Some("\u{1F600}")
+        );
+        assert_eq!(decode_html_numeric_entities("&#0;x").as_deref(), Some("x"));
     }
 
     #[test]

@@ -15,10 +15,14 @@ const MAX_BLOB_LENGTH: usize = 2_000_000;
 const REDACTED: &str = "[REDACTED_BASE64_PAYLOAD]";
 
 fn decode_base64(blob: &str) -> Option<String> {
-    let normalized = blob.replace('-', "+").replace('_', "/");
+    let mut normalized = blob.replace('-', "+").replace('_', "/");
+    // Node's Buffer.from(..., 'base64') ignores a trailing single character
+    // (length % 4 == 1) instead of rejecting the whole blob.
+    if normalized.len() % 4 == 1 {
+        normalized.pop();
+    }
     let padding = match normalized.len() % 4 {
         0 => String::new(),
-        1 => return None,
         remainder => "=".repeat(4 - remainder),
     };
     let padded = format!("{normalized}{padding}");
@@ -205,6 +209,12 @@ mod tests {
             .iter()
             .any(|finding| finding.rule_id == "AIR-HIDDEN-BASE64"));
         assert!(result.text.contains(&payload));
+    }
+
+    #[test]
+    fn accepts_trailing_single_base64_character_like_node() {
+        let decoded = decode_base64(&"A".repeat(41)).expect("decode");
+        assert_eq!(decoded.len(), 30);
     }
 
     #[test]
