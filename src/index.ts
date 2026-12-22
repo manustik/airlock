@@ -61,6 +61,16 @@ export {
   type AirlockConfig,
   type ConfigIgnoreRule,
 } from './core/config.js';
+export {
+  parsePolicyObject,
+  loadPolicy,
+  applyPolicyToRunOptions,
+  type AirlockRunPolicy,
+  type LoadedRunPolicy,
+  type PolicyProfile,
+  type PolicyRuntime,
+  type RunPolicyInputs,
+} from './core/policy.js';
 export { scanEncodedPayloads } from './core/encodings.js';
 export {
   loadPlaywrightRenderer,

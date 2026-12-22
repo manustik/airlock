@@ -58,6 +58,11 @@ import {
   type ContainerRuntimePreference,
   type RunProfile,
 } from './core/runner.js';
+import {
+  applyPolicyToRunOptions,
+  loadPolicy,
+  type RunPolicyInputs,
+} from './core/policy.js';
 import { formatFindingsForModel } from './core/summary.js';
 import { TOOL_VERSION } from './version.js';
 import { runMcpServer } from './mcp/server.js';
@@ -434,12 +439,16 @@ async function main(): Promise<void> {
       },
     );
 
-  program
+  const runCommand = program
     .command('run')
     .description(
       'Run an AI coding agent inside a hardened sandbox (rootless Docker/Podman) with hook lockdown, no host credentials, no network by default, git guard, and audit log',
     )
     .option('--repo <path>', 'Repository to copy into the sandbox', '.')
+    .option(
+      '--policy <file>',
+      'Explicit YAML run policy file providing defaults (never auto-loaded from the repo; CLI flags override)',
+    )
     .option(
       '--agent <name>',
       'Agent name: claude, codex, gemini, cursor, opencode, aider, or custom (with --command)',
@@ -492,36 +501,62 @@ async function main(): Promise<void> {
         memory: string;
         cpus: string;
         pidsLimit?: number;
-      }) => {
-        const profile = validateRunProfile(options.profile);
-        const runtime = validateRuntime(options.runtime);
+        policy?: string;
+      }, command: Command) => {
+        const loadedPolicy = options.policy ? await loadPolicy(options.policy) : null;
+        const merged = applyPolicyToRunOptions(
+          loadedPolicy?.policy ?? null,
+          {
+            profile: options.profile,
+            runtime: options.runtime,
+            image: options.image,
+            trustedBaseline: options.trustedBaseline,
+            allowPush: options.allowPush,
+            allowRemote: options.allowRemote,
+            allowDomain: options.allowDomain,
+            proxyImage: options.proxyImage,
+            env: options.env,
+            memory: options.memory,
+            cpus: options.cpus,
+            pidsLimit: options.pidsLimit,
+          } satisfies RunPolicyInputs,
+          (name) => command.getOptionValueSource(name) === 'cli',
+        );
+        const profile = validateRunProfile(merged.profile);
+        const runtime = validateRuntime(merged.runtime);
         const result = await runAgent({
           repoPath: options.repo,
           agent: options.agent,
           ...(options.command ? { command: options.command } : {}),
           agentArgs: options.agentArg,
-          image: options.image,
+          image: merged.image,
           profile,
-          ...(options.trustedBaseline ? { trustedBaseline: options.trustedBaseline } : {}),
+          ...(merged.trustedBaseline ? { trustedBaseline: merged.trustedBaseline } : {}),
           runtime,
           ...(options.stateDir ? { stateDir: options.stateDir } : {}),
           dryRun: options.dryRun,
-          allowPush: options.allowPush,
-          allowedRemotes: options.allowRemote,
-          allowedDomains: options.allowDomain,
-          proxyImage: options.proxyImage,
+          allowPush: merged.allowPush,
+          allowedRemotes: merged.allowRemote,
+          allowedDomains: merged.allowDomain,
+          proxyImage: merged.proxyImage,
           allowNetwork: options.allowNetwork,
-          envPassthrough: options.env,
-          memory: options.memory,
-          cpus: options.cpus,
-          ...(Number.isFinite(options.pidsLimit)
-            ? { pidsLimit: options.pidsLimit }
+          envPassthrough: merged.env,
+          memory: merged.memory,
+          cpus: merged.cpus,
+          ...(Number.isFinite(merged.pidsLimit)
+            ? { pidsLimit: merged.pidsLimit }
+            : {}),
+          ...(loadedPolicy
+            ? { policyInfo: { path: loadedPolicy.path, sha256: loadedPolicy.sha256 } }
             : {}),
         });
         const { plan } = result;
         if (options.dryRun) {
           const lines = [
             'Airlock sandbox plan (dry-run, not executed)',
+            ...(loadedPolicy
+              ? [`  Policy:        ${loadedPolicy.path} (sha256 ${loadedPolicy.sha256})`]
+              : []),
             `  Run ID:        ${plan.runId}`,
             `  Agent:         ${plan.agent}`,
             `  Profile:       ${plan.profile}`,
