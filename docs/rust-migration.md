@@ -40,15 +40,13 @@ rust/
 
 ## Rule compatibility note
 
-The bundled multilingual rules currently use JavaScript lookbehind/lookahead assertions (`(?<![\p{L}])`, `(?![\p{L}])`). Rust's linear-time `regex` crate intentionally does not support lookaround. During Phase 1, the Rust matcher uses `fancy-regex` (which delegates ordinary patterns to `regex`) with an explicit per-match backtracking limit of 1,000,000 so the existing shared YAML rules work unchanged and parity tests can cover every rule against the attack/benign corpus.
+To keep one shared YAML rule format that works in both the Node/JavaScript matcher and Rust's linear-time `regex` crate, all bundled rules are lookaround-free:
 
-Before cutting over the CLI/rule engine we should still:
+- The multilingual rules were rewritten without `(?<![\p{L}])` / `(?![\p{L}])` assertions; the existing multilingual injection and benign fixtures validate both matchers.
+- New rules should avoid lookaround and backreferences so they compile in both engines. Rust's `regex` engine is linear-time; rules that cannot be expressed without lookaround need an explicit design discussion rather than silently falling back to a backtracking engine.
+- Rust parses YAML with the maintained `yaml_serde` crate (replacing the deprecated `serde_yaml`).
 
-1. Rewrite the lookaround patterns to lookaround-free forms (for example explicit Unicode boundaries) while keeping one shared YAML rule format that works in both matchers.
-2. Prefer compiling every rule with the linear-time `regex` crate once lookarounds are gone, and document any rule that still needs the compatibility engine.
-3. Keep parity and ReDoS/robustness tests passing for every rule and encoded-payload path.
-
-Phase 1 status: shared YAML loading/validation, matcher/redaction, HTML comments, hidden Base64/encoded-payload detection, and `sanitize_text` parity are implemented in `airlock-core` (34 Rust tests including multilingual/Unit 42 fixture parity and large-whitespace robustness).
+Phase 1 status: shared YAML loading/validation, matcher/redaction, HTML comments, hidden Base64/encoded-payload detection, and `sanitize_text` parity are implemented in `airlock-core` (34 Rust tests including multilingual/Unit 42 fixture parity and large-whitespace robustness). No backtracking regex engine dependency remains.
 
 ## Parity strategy
 

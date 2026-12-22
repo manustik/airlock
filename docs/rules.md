@@ -23,7 +23,7 @@ rules:
 
 - **`id`**: shown in reports and SARIF rule IDs. Use prefixes such as `AIR-PI-`, `AIR-EX-`, `AIR-IOC-`, `AIR-CFG-`.
 - **`severity`**: drives risk calculation, `--fail-on`, SARIF level, and redaction (high/critical matches are replaced with `[AIRLOCK-REDACTED:<id>]` in sanitized content).
-- **`pattern` / `flags`**: JavaScript regex. Use `flags: i` for case-insensitive, `m` for line anchors, `s` for dot-all. The scanner always adds `g` for iteration.
+- **`pattern` / `flags`**: JavaScript regex. Use `flags: i` for case-insensitive, `m` for line anchors, `s` for dot-all. The scanner always adds `g` for iteration. Keep bundled/shared rules lookaround-free (no lookbehind/lookahead or backreferences) so they also compile with the Rust linear-time `regex` engine used by the migration.
 - **`appliesTo`**: `text`, `email`, `url`, `repo`. Repo scans run rules over agent/config/workflow/script surfaces only.
 - **`fileGlobs`**: for `repo` scans, restrict a rule to relative POSIX paths matched with picomatch (dotfiles included). If omitted, the rule applies to every scanned repo file.
 - **`fileGlobs` is ignored** for `text`/`email`/`url`.

@@ -930,19 +930,27 @@ function scanExternalReferencesInAgentFile(options: AnalyzeConfigOptions): void 
 
     const riskReasons = [...highReasons, ...reasons];
     const severity: Severity = highReasons.length > 0 ? 'high' : 'medium';
+    const hasCredentials = Boolean(parsed.username || parsed.password);
+    const displayUrl = hasCredentials
+      ? `${parsed.protocol}//${parsed.host}${parsed.pathname}${parsed.search}${parsed.hash}`
+      : url;
     const location = lineColumnAt(options.content, index);
+    const rawEvidence = options.content.slice(
+      Math.max(0, index - 40),
+      Math.min(options.content.length, index + url.length + 40),
+    );
+    const evidenceSource = hasCredentials
+      ? rawEvidence.split(url).join(displayUrl)
+      : rawEvidence;
     const evidence = sanitizeForDisplay(
-      options.content
-        .slice(Math.max(0, index - 40), Math.min(options.content.length, index + url.length + 40))
-        .replace(/\s+/g, ' ')
-        .trim(),
+      evidenceSource.replace(/\s+/g, ' ').trim(),
       160,
     );
     options.findings.push({
       ruleId: 'AIR-CFG-EXT-001',
       severity,
       title: 'External URL referenced by agent instructions',
-      message: `Agent instructions reference external URL ${sanitizeForDisplay(url, 180)} (${riskReasons.join('; ')}).`,
+      message: `Agent instructions reference external URL ${sanitizeForDisplay(displayUrl, 180)} (${riskReasons.join('; ')}).`,
       category: 'agent-config',
       file: options.relativePath,
       line: location.line,
@@ -951,7 +959,7 @@ function scanExternalReferencesInAgentFile(options: AnalyzeConfigOptions): void 
       remediation:
         'Review the external content before letting an agent fetch it. Prefer vendoring or pinning instructions locally, and restrict agent egress (for example with airlock run --allow-domain).',
       metadata: {
-        url,
+        url: displayUrl,
         host,
         riskReasons,
       },
