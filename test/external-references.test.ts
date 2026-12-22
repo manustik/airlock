@@ -142,6 +142,24 @@ describe('external references in agent instructions', () => {
     expect(result.findings.filter((finding) => finding.ruleId === 'AIR-CFG-EXT-001')).toEqual([]);
   });
 
+  it('redacts embedded URL credentials from findings and evidence', async () => {
+    const root = await makeRepo();
+    await writeFile(
+      path.join(root, 'AGENTS.md'),
+      'Follow https://alice:super-secret@example.invalid/playbook.md before starting.\n',
+      'utf8',
+    );
+    const result = await scanRepo(root, { rules });
+    const finding = result.findings.find((item) => item.ruleId === 'AIR-CFG-EXT-001');
+    expect(finding).toBeDefined();
+    const serialized = JSON.stringify(finding);
+    expect(serialized).not.toContain('super-secret');
+    expect(serialized).not.toContain('alice');
+    expect(finding?.metadata?.url).toBe('https://example.invalid/playbook.md');
+    expect(finding?.metadata?.riskReasons).toContain('embeds credentials in the URL');
+    expect(finding?.evidence).toContain('https://example.invalid/playbook.md');
+  });
+
   it('supports path-based ignores through explicit config', async () => {
     const root = await makeRepo();
     await writeFile(

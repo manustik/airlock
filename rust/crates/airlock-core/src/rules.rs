@@ -2,9 +2,10 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use fancy_regex::{Regex, RegexBuilder};
+use regex::{Regex, RegexBuilder};
 use serde::Deserialize;
 use serde_json::{Map, Value};
+use yaml_serde as serde_yaml;
 
 use crate::error::{Error, Result};
 use crate::text_utils::{line_column_at, sanitize_for_display};
@@ -12,7 +13,6 @@ use crate::types::{Finding, Severity, TargetKind};
 
 const MAX_MATCHES_PER_RULE: usize = 10;
 const MAX_REDACTION_SPANS: usize = 200;
-const BACKTRACK_LIMIT: usize = 1_000_000;
 
 #[derive(Debug)]
 pub struct CompiledRule {
@@ -190,7 +190,6 @@ fn compile_regex(pattern: &str, flags: &str, file: &Path, id: &str) -> Result<Re
         }
     }
     let mut builder = RegexBuilder::new(pattern);
-    builder.backtrack_limit(BACKTRACK_LIMIT);
     if flags.contains('i') {
         builder.case_insensitive(true);
     }
@@ -391,13 +390,10 @@ pub fn apply_rules(
             continue;
         }
         let mut count = 0usize;
-        for result in rule.regex.find_iter(text) {
+        for found in rule.regex.find_iter(text) {
             if count >= MAX_MATCHES_PER_RULE {
                 break;
             }
-            let Ok(found) = result else {
-                continue;
-            };
             let matched = found.as_str();
             if matched.is_empty() {
                 continue;
@@ -460,13 +456,10 @@ pub fn find_redaction_spans(
         if !should_apply_rule(rule, target, file_path) {
             continue;
         }
-        for result in rule.regex.find_iter(text) {
+        for found in rule.regex.find_iter(text) {
             if spans.len() >= MAX_REDACTION_SPANS {
                 break;
             }
-            let Ok(found) = result else {
-                continue;
-            };
             if found.as_str().is_empty() {
                 continue;
             }
