@@ -8,7 +8,12 @@ description = "Core types, sanitization and rule primitives for the Rust Airlock
 
 [dependencies]
 base64 = { workspace = true }
+getrandom = { workspace = true }
+html5ever = { workspace = true }
+mail-parser = { workspace = true }
+markup5ever_rcdom = { workspace = true }
 regex = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 yaml_serde = { workspace = true }

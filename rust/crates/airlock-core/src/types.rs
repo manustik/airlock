@@ -129,3 +129,33 @@ pub struct SanitizeResult {
     pub text: String,
     pub findings: Vec<Finding>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentInfo {
+    pub filename: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct EmailPartFindings {
+    pub html: Vec<Finding>,
+    pub text: Vec<Finding>,
+    pub headers: Vec<Finding>,
+    pub attachments: Vec<Finding>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EmailSanitizeResult {
+    pub text: String,
+    pub findings: Vec<Finding>,
+    pub subject: Option<String>,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub date: Option<String>,
+    pub attachments: Vec<AttachmentInfo>,
+    pub part_findings: EmailPartFindings,
+}
