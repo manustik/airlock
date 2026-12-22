@@ -48,7 +48,7 @@ Before cutting over the CLI/rule engine we should still:
 2. Prefer compiling every rule with the linear-time `regex` crate once lookarounds are gone, and document any rule that still needs the compatibility engine.
 3. Keep parity and ReDoS/robustness tests passing for every rule and encoded-payload path.
 
-Phase 1 status: shared YAML loading/validation, matcher/redaction, HTML comments, hidden Base64/encoded-payload detection, and `sanitize_text` parity are implemented in `airlock-core` (30 Rust tests including multilingual/Unit 42 fixture parity and large-whitespace robustness).
+Phase 1 status: shared YAML loading/validation, matcher/redaction, HTML comments, hidden Base64/encoded-payload detection, and `sanitize_text` parity are implemented in `airlock-core` (34 Rust tests including multilingual/Unit 42 fixture parity and large-whitespace robustness).
 
 ## Parity strategy
 

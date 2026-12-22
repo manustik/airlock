@@ -46,10 +46,19 @@ struct RawRule {
     tags: Option<Vec<String>>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct LoadRulesOptions {
     pub extra_paths: Vec<PathBuf>,
     pub include_builtin: bool,
+}
+
+impl Default for LoadRulesOptions {
+    fn default() -> Self {
+        Self {
+            extra_paths: Vec::new(),
+            include_builtin: true,
+        }
+    }
 }
 
 /// Path to the bundled YAML rules directory in this repository.
@@ -231,8 +240,7 @@ fn compile_rule(raw: RawRule, file: &Path, index: usize) -> Result<CompiledRule>
 
 pub fn load_rules(options: LoadRulesOptions) -> Result<Vec<CompiledRule>> {
     let mut paths: Vec<PathBuf> = Vec::new();
-    let include_builtin = options.include_builtin || options.extra_paths.is_empty();
-    if include_builtin {
+    if options.include_builtin {
         paths.push(builtin_rules_dir());
     }
     paths.extend(options.extra_paths);
@@ -560,6 +568,18 @@ mod tests {
         assert!(rules.iter().any(|rule| rule.id == "AIR-PI-001"));
         assert!(rules.iter().any(|rule| rule.id == "AIR-PI-009"));
         assert!(rules.iter().any(|rule| rule.id == "AIR-IOC-006"));
+    }
+
+    #[test]
+    fn honors_include_builtin_false_even_without_extra_paths() {
+        let rules = load_rules(LoadRulesOptions {
+            extra_paths: Vec::new(),
+            include_builtin: false,
+        })
+        .expect("no rules requested");
+        assert!(rules.is_empty());
+        let defaults = load_rules(LoadRulesOptions::default()).expect("default rules");
+        assert!(defaults.len() >= 32);
     }
 
     #[test]
