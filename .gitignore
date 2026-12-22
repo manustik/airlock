@@ -7,3 +7,4 @@ coverage/
 .env.*
 *.log
 .airlock-cache/
+rust/target/

@@ -59,3 +59,28 @@ jobs:
           node dist/cli.js run --repo test/fixtures --agent custom --command echo --dry-run --image node:22-alpine --state-dir "$RUNNER_TEMP/airlock-state" > /dev/null
           AUDIT_FILE="$(find "$RUNNER_TEMP/airlock-state" -name audit.jsonl | head -n 1)"
           node dist/cli.js audit verify "$AUDIT_FILE"
+
+  rust:
+    name: rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+
+      - name: Format
+        working-directory: rust
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        working-directory: rust
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test
+        working-directory: rust
+        run: cargo test --workspace --locked

@@ -261,8 +261,11 @@ action.yml               Composite GitHub Action wrapper
 docker/                  Generic agent image Dockerfile
 scripts/                 Publish-safety check, corpus benchmark, GitHub Action runner
 test/                    Vitest tests + real-attack-derived fixtures
-docs/                    Architecture, rules, Safe Runner, objectives/roadmap
+rust/                    Cargo workspace for the phased Rust migration (airlock-core foundation)
+docs/                    Architecture, rules, Safe Runner, objectives/roadmap, Rust migration plan
 ```
+
+See [`docs/rust-migration.md`](docs/rust-migration.md) for the phased Rust migration plan and parity strategy.
 
 See [`docs/architecture.md`](docs/architecture.md), [`docs/rules.md`](docs/rules.md), and [`docs/safe-runner.md`](docs/safe-runner.md) for details.
 

@@ -1,0 +1,131 @@
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// Finding severity ordered from informational to critical.
+///
+/// The declaration order is significant: `Ord` is used for risk aggregation
+/// and `--fail-on` threshold comparisons.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    #[default]
+    Info,
+    Low,
+    Medium,
+    High,
+    Critical,
+}
+
+impl Severity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Severity::Info => "info",
+            Severity::Low => "low",
+            Severity::Medium => "medium",
+            Severity::High => "high",
+            Severity::Critical => "critical",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TargetKind {
+    Repo,
+    Email,
+    Url,
+    Text,
+}
+
+impl TargetKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TargetKind::Repo => "repo",
+            TargetKind::Email => "email",
+            TargetKind::Url => "url",
+            TargetKind::Text => "text",
+        }
+    }
+}
+
+/// A single scanner finding. Field names match the TypeScript JSON contract.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Finding {
+    pub rule_id: String,
+    pub severity: Severity,
+    pub title: String,
+    pub message: String,
+    pub category: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remediation: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<Map<String, Value>>,
+}
+
+impl Finding {
+    pub fn new(
+        rule_id: impl Into<String>,
+        severity: Severity,
+        title: impl Into<String>,
+        message: impl Into<String>,
+        category: impl Into<String>,
+    ) -> Self {
+        Self {
+            rule_id: rule_id.into(),
+            severity,
+            title: title.into(),
+            message: message.into(),
+            category: category.into(),
+            file: None,
+            line: None,
+            column: None,
+            evidence: None,
+            remediation: None,
+            metadata: None,
+        }
+    }
+
+    pub fn with_location(mut self, line: u32, column: u32) -> Self {
+        self.line = Some(line);
+        self.column = Some(column);
+        self
+    }
+
+    pub fn with_file(mut self, file: impl Into<String>) -> Self {
+        self.file = Some(file.into());
+        self
+    }
+
+    pub fn with_evidence(mut self, evidence: impl Into<String>) -> Self {
+        self.evidence = Some(evidence.into());
+        self
+    }
+
+    pub fn with_remediation(mut self, remediation: impl Into<String>) -> Self {
+        self.remediation = Some(remediation.into());
+        self
+    }
+
+    pub fn with_metadata(mut self, metadata: Map<String, Value>) -> Self {
+        self.metadata = Some(metadata);
+        self
+    }
+}
+
+/// Result of sanitizing or stripping hidden content from a text buffer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SanitizeResult {
+    pub text: String,
+    pub findings: Vec<Finding>,
+}
