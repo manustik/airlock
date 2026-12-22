@@ -85,8 +85,9 @@ What `airlock run` does (details in [`docs/safe-runner.md`](docs/safe-runner.md)
   - `--allow-domain <domain>` (repeatable; supports `*.example.com` and `host:port`): starts an **egress proxy sidecar** on a Docker internal network. The agent has no direct internet route and must go through the allowlisted proxy (`HTTP(S)_PROXY`), which blocks non-allowlisted hosts and private/reserved IP targets/DNS responses, logs allow/deny decisions to `egress/egress.log`, and is summarized in the audit log;
   - `--allow-network`: explicit unsafe opt-in that disables network isolation (warned and audited; cannot be combined with `--allow-domain`).
 - **Git guard:** a wrapper `git` inside the sandbox blocks `git push` unless `--allow-push` and the destination matches `--allow-remote <url-prefix>`; blocks force/mirror/all/tags/delete/`+refspec` pushes and adding remotes outside the allowlist (e.g., `gitcopies.com`). Git push requires at least one allowed remote.
+- **Declarative run policy:** `--policy <file>` loads an explicit YAML policy (see [`.airlock-policy.example.yaml`](.airlock-policy.example.yaml)) providing defaults for profile, image/runtime, network allowlist, git push/remote allowlist, env passthrough names and resource limits. Policy files are never auto-loaded from the target repository, reject unknown keys and unsafe open-network modes, accept env variable names only (never values), and are audited with their path and SHA-256 (`policy_loaded`); explicit CLI flags override policy values.
 - **Credentials:** no host tokens/keys are mounted; only explicitly named environment variables (`--env NAME`) are passed from the host, and their values are redacted in plans/logs/audit. (Scoped token broker is a roadmap item.)
-- **Audit log:** every run writes a hash-chained JSONL audit log (`session_created`, `workspace_prepared`, `sandbox_planned`, proxy events, `egress_summary`, `session_finished`) and `run.json`; `airlock audit verify|show` verifies or displays it.
+- **Audit log:** every run writes a hash-chained JSONL audit log (`session_created`, optional `policy_loaded`, `workspace_prepared`, `sandbox_planned`, proxy events, `egress_summary`, `session_finished`) and `run.json`; `airlock audit verify|show` verifies or displays it.
 - **Agent image:** bring an image with your agent CLI and git at `/usr/bin/git`. A base template is in [`docker/agent.Dockerfile`](docker/agent.Dockerfile). Agents supported by name: `claude`, `codex`, `gemini`, `cursor`, `opencode`, `aider`, or use `--agent custom --command <executable>` (e.g., for tests/custom images).
 
 ### 4. Incident response and signed community rules
@@ -174,6 +175,9 @@ airlock run --repo . --agent claude --image airlock-agent:latest \
 # Allow git push only to an approved remote prefix
 airlock run --repo . --agent codex --image airlock-agent:latest \
   --allow-push --allow-remote https://github.com/manustik/
+
+# Use an explicit declarative policy file for defaults (never auto-loaded from the repo)
+airlock run --repo . --agent claude --policy .airlock-policy.example.yaml --dry-run
 
 # Verify the hash-chained audit log from the printed path
 airlock audit verify ~/.airlock/runs/<run-id>/audit.jsonl

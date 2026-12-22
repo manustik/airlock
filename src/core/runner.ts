@@ -63,6 +63,8 @@ export interface RunAgentOptions {
   cpus?: string;
   pidsLimit?: number;
   configWatchIntervalMs?: number;
+  /** Metadata recorded in the audit log when the run is configured by an explicit policy file. */
+  policyInfo?: { path: string; sha256: string };
 }
 
 export interface QuarantineRecord {
@@ -145,7 +147,7 @@ function resolveCommand(options: RunAgentOptions): string[] {
   return [...base, ...args];
 }
 
-function validateAllowedDomains(domains: string[] | undefined): string[] {
+export function validateAllowedDomains(domains: string[] | undefined): string[] {
   const normalized: string[] = [];
   for (const raw of domains ?? []) {
     const value = raw.trim().toLowerCase();
@@ -179,7 +181,7 @@ function validateAllowedDomains(domains: string[] | undefined): string[] {
   return [...new Set(normalized)];
 }
 
-function validateAllowedRemotes(remotes: string[] | undefined): string[] {
+export function validateAllowedRemotes(remotes: string[] | undefined): string[] {
   const normalized: string[] = [];
   for (const raw of remotes ?? []) {
     const value = raw.trim();
@@ -794,6 +796,13 @@ export async function runAgent(
     repoPath: repoDir,
     image,
   });
+  if (options.policyInfo) {
+    await appendAuditEvent(auditPath, 'policy_loaded', {
+      runId: prepared.runId,
+      path: options.policyInfo.path,
+      sha256: options.policyInfo.sha256,
+    });
+  }
   if (trustedBaselineInfo) {
     await appendAuditEvent(auditPath, 'trusted_baseline_checked', {
       runId: prepared.runId,

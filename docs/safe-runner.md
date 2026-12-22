@@ -53,6 +53,26 @@ Provide an image containing your agent CLI and `git` at `/usr/bin/git`. See [`do
 - **Config pinning:** pass `--trusted-baseline <approved-sbom.json>` to require the current agent surfaces to match a reviewed Agent SBOM hash set (`airlock sbom . --output approved-sbom.json`). Added, changed or removed surfaces fail closed before the agent starts, and the check is recorded in `audit.jsonl` as `trusted_baseline_checked`.
 - **Session watcher:** while the trusted session runs, Airlock polls agent surfaces in the workspace and stops the session with exit code 1 if a config/instruction file changes, recording `trusted_config_changed` in the audit log. Without `--trusted-baseline`, a warning notes that project configs are not pinned.
 
+## Declarative run policy
+
+Pass an explicit YAML policy with `--policy <file>` to reuse reviewed defaults for a run:
+
+```bash
+airlock run --repo . --agent claude --policy .airlock-policy.yaml --dry-run
+```
+
+See [`.airlock-policy.example.yaml`](../.airlock-policy.example.yaml) for a commented template. Supported fields:
+
+- `profile`: `untrusted` or `trusted`
+- `image`, `proxyImage`, `runtime` (`auto`, `docker`, `podman`)
+- `network.mode`: `none` or `allowlist`; `network.allowDomains` (validated hostnames, wildcards or `host:port`, same rules as `--allow-domain`; `localhost`/invalid entries rejected)
+- `git.allowPush` and `git.allowRemotes` (validated remote URL prefixes; `allowPush: true` requires at least one remote)
+- `env.passthrough`: environment variable **names** only (values are never read from the policy file)
+- `limits.memory`, `limits.cpus`, `limits.pidsLimit`
+- `trustedBaseline`: path to an approved Agent SBOM JSON, resolved relative to the policy file
+
+Safety properties: policy files are **never auto-loaded** from the target repository; unknown keys and unsafe open-network modes (such as a bridge or allow-all mode) are rejected fail-closed; explicit CLI flags override policy values (for example `--allow-domain` replaces the policy allowlist when supplied). When a policy is loaded, the dry-run plan prints its path and the audit log records a `policy_loaded` event with the policy path and SHA-256 hash.
+
 ## Network isolation & egress allowlist
 
 | Mode | Flag | Behavior |
@@ -88,6 +108,7 @@ airlock run --repo . --agent claude --image airlock-agent:latest \
 
 - No host environment variables are passed by default.
 - Pass only what the agent needs: `--env ANTHROPIC_API_KEY` (repeatable). The host value is injected as `--env NAME=value` in the container runtime invocation, but plans and the audit log show only the variable **name** (values redacted as `***`).
+- A policy file can list the same names under `env.passthrough`; values are never stored in the policy and an explicit `--env` replaces the policy list.
 - Missing host variables are skipped with a warning.
 - Do not pass broad cloud/admin credentials; use scoped, short-lived tokens. A dedicated token broker is a planned roadmap item (O3.4).
 
@@ -107,7 +128,7 @@ Layout (`--state-dir` overrides `~/.airlock`, which must be outside the reposito
     egress.log       # proxy allow/deny events (proxy mode only)
 ```
 
-Audit event types include `session_created`, `workspace_prepared`, `sandbox_planned`, `trusted_baseline_checked`, `trusted_config_changed`, `egress_proxy_started`, `egress_summary`, `session_finished`. Events include `seq`, timestamp, type, data, `prevHash`, and `hash` (SHA-256 chain from `GENESIS`).
+Audit event types include `session_created`, `policy_loaded`, `workspace_prepared`, `sandbox_planned`, `trusted_baseline_checked`, `trusted_config_changed`, `egress_proxy_started`, `egress_summary`, `session_finished`. Events include `seq`, timestamp, type, data, `prevHash`, and `hash` (SHA-256 chain from `GENESIS`).
 
 ```bash
 airlock audit show ~/.airlock/runs/<run-id>/audit.jsonl

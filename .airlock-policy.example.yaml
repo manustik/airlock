@@ -1,0 +1,42 @@
+# Example Airlock run policy.
+#
+# Pass it explicitly with: airlock run --policy .airlock-policy.example.yaml
+# Airlock NEVER auto-loads a policy from the target repository. Explicit CLI
+# flags override values from this file; policy files cannot enable unsafe
+# open-network (bridge/allow-all) mode.
+version: 1
+profile: untrusted
+
+# Optional container/proxy images (defaults shown in comments)
+# image: airlock-agent:latest
+# proxyImage: node:22-alpine
+# runtime: auto
+
+# Default network is isolated (none). For an allowlisted egress proxy:
+# network:
+#   mode: allowlist
+#   allowDomains:
+#     - registry.npmjs.org
+#     - "*.githubusercontent.com"
+network:
+  mode: none
+
+# Git pushes stay blocked unless allowed for explicit remote URL prefixes.
+git:
+  allowPush: false
+  # allowRemotes:
+  #   - https://github.com/your-org/your-repo.git
+
+# Pass host environment variables by NAME only; values are never read from
+# the policy file and are redacted in plans and audit logs.
+env:
+  passthrough:
+    - OPENAI_API_KEY
+
+limits:
+  memory: 2g
+  cpus: "2"
+  pidsLimit: 256
+
+# Optional path to an approved Agent SBOM baseline (relative to this file).
+# trustedBaseline: ./approved-sbom.json
