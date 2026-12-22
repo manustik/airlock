@@ -68,6 +68,7 @@ export interface EmailSanitizeResult extends SanitizeResult {
     html: Finding[];
     text: Finding[];
     headers: Finding[];
+    attachments?: Finding[];
   };
 }
 

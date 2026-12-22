@@ -68,7 +68,7 @@ export function createMcpServer(options: McpServerOptions): McpServer {
     {
       title: 'Read sanitized email',
       description:
-        'Read a local .eml file, strip hidden HTML/CSS/comments/invisible Unicode/Base64 instructions, omit attachments, and return headers plus visible text wrapped as untrusted data.',
+        'Read a local .eml file, strip hidden HTML/CSS/comments/invisible Unicode/Base64 instructions, scan text-like attachments in memory, report attachment risks while omitting attachment bodies, and return headers plus visible text wrapped as untrusted data.',
       inputSchema: {
         path: z.string().min(1).describe('Path to a local .eml file'),
       },
