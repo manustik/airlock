@@ -192,6 +192,117 @@ fn is_html_attachment(extension: Option<&str>, mime: &str) -> bool {
     )
 }
 
+fn extension_content_group(extension: Option<&str>) -> Option<&'static str> {
+    match extension? {
+        "exe" | "com" | "scr" | "pif" | "cpl" | "bat" | "cmd" | "ps1" | "psm1" | "vbs" | "vbe"
+        | "js" | "jse" | "msi" | "msp" | "dll" | "lnk" | "reg" | "hta" | "wsf" | "wsh" | "jar"
+        | "sh" | "bash" | "zsh" | "py" | "pl" | "rb" | "php" | "apk" | "appimage" | "elf" => {
+            Some("executable")
+        }
+        "doc" | "docx" | "docm" | "dot" | "dotx" | "dotm" | "rtf" | "odt" | "pages" => {
+            Some("document")
+        }
+        "xls" | "xlsx" | "xlsm" | "xlsb" | "xlt" | "xltx" | "xltm" | "csv" | "tsv" | "ods"
+        | "numbers" => Some("spreadsheet"),
+        "ppt" | "pptx" | "pptm" | "pot" | "potx" | "potm" | "pps" | "ppsx" | "ppsm" | "odp"
+        | "key" => Some("presentation"),
+        "zip" | "rar" | "7z" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "cab" | "arj" | "lzh" => {
+            Some("archive")
+        }
+        "html" | "htm" | "xhtml" | "mht" | "mhtml" => Some("html"),
+        "svg" => Some("svg"),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "ico" | "avif"
+        | "heic" => Some("image"),
+        "pdf" => Some("pdf"),
+        "txt" | "text" | "md" | "markdown" | "log" | "rst" => Some("text"),
+        "json" | "jsonl" | "ndjson" => Some("json"),
+        "xml" | "xsl" | "xslt" | "rss" | "atom" => Some("xml"),
+        "eml" => Some("email"),
+        _ => None,
+    }
+}
+
+fn mime_content_group(mime: &str) -> Option<&'static str> {
+    if mime.is_empty() {
+        return None;
+    }
+    if mime == "text/html" || mime == "application/xhtml+xml" {
+        return Some("html");
+    }
+    if mime == "image/svg+xml" {
+        return Some("svg");
+    }
+    if mime.starts_with("image/") {
+        return Some("image");
+    }
+    if mime == "application/pdf" {
+        return Some("pdf");
+    }
+    if mime == "application/json" || mime.ends_with("+json") {
+        return Some("json");
+    }
+    if mime == "text/csv" {
+        return Some("spreadsheet");
+    }
+    if mime == "text/plain" || mime == "text/markdown" {
+        return Some("text");
+    }
+    if mime.ends_with("/xml") || mime.ends_with("+xml") {
+        return Some("xml");
+    }
+    if [
+        "zip", "rar", "7z", "tar", "gzip", "bzip2", "xz", "compress", "cab",
+    ]
+    .iter()
+    .any(|needle| mime.contains(needle))
+    {
+        return Some("archive");
+    }
+    if mime.contains("macroenabled") {
+        if mime.contains("word") {
+            return Some("document");
+        }
+        if mime.contains("excel") || mime.contains("sheet") {
+            return Some("spreadsheet");
+        }
+        if mime.contains("powerpoint") || mime.contains("presentation") || mime.contains("slide") {
+            return Some("presentation");
+        }
+        return Some("office");
+    }
+    if mime.contains("msword") || mime.contains("wordprocessingml") {
+        return Some("document");
+    }
+    if mime.contains("ms-excel") || mime.contains("spreadsheetml") {
+        return Some("spreadsheet");
+    }
+    if mime.contains("ms-powerpoint") || mime.contains("presentationml") {
+        return Some("presentation");
+    }
+    if [
+        "x-msdownload",
+        "x-msdos-program",
+        "x-executable",
+        "x-sh",
+        "x-bat",
+        "x-msi",
+        "x-installer",
+        "javascript",
+        "ecmascript",
+        "powershell",
+        "java-archive",
+    ]
+    .iter()
+    .any(|needle| mime.contains(needle))
+    {
+        return Some("executable");
+    }
+    if mime.starts_with("message/") {
+        return Some("email");
+    }
+    None
+}
+
 fn matching_risks(extension: Option<&str>, mime: &str) -> Vec<&'static AttachmentRisk> {
     ATTACHMENT_RISKS
         .iter()
@@ -371,6 +482,59 @@ pub fn sanitize_email(raw: &str, options: SanitizeEmailOptions<'_>) -> Result<Em
         let decoded_len = part.decoded_len();
         let matched_risks = matching_risks(extension.as_deref(), &mime);
         let text_like = is_text_attachment(extension.as_deref(), &mime);
+        let extension_group = extension_content_group(extension.as_deref());
+        let mime_group = mime_content_group(&mime);
+        if let (Some(extension), Some(extension_group), Some(mime_group)) =
+            (extension.as_deref(), extension_group, mime_group)
+        {
+            if !mime.is_empty() && extension_group != mime_group {
+                let high_risk = ["executable", "html", "svg"];
+                let severity =
+                    if high_risk.contains(&extension_group) || high_risk.contains(&mime_group) {
+                        Severity::High
+                    } else {
+                        Severity::Medium
+                    };
+                let content_type_label = content_type.as_deref().unwrap_or(&mime);
+                let mut metadata = Map::new();
+                metadata.insert("attachment".to_string(), Value::String(filename.clone()));
+                metadata.insert(
+                    "extension".to_string(),
+                    Value::String(extension.to_string()),
+                );
+                if let Some(content_type) = &content_type {
+                    metadata.insert(
+                        "contentType".to_string(),
+                        Value::String(content_type.clone()),
+                    );
+                }
+                metadata.insert("mime".to_string(), Value::String(mime.clone()));
+                metadata.insert(
+                    "extensionGroup".to_string(),
+                    Value::String(extension_group.to_string()),
+                );
+                metadata.insert(
+                    "mimeGroup".to_string(),
+                    Value::String(mime_group.to_string()),
+                );
+                attachment_findings.push(
+                    Finding::new(
+                        "AIR-ATTACHMENT-003",
+                        severity,
+                        "Attachment filename extension does not match content type",
+                        format!(
+                            "Attachment \"{filename}\" has extension \".{extension}\" ({extension_group}) but Content-Type \"{content_type_label}\" ({mime_group}). Its filename and declared type disagree, so treat it as suspicious."
+                        ),
+                        "email-attachment",
+                    )
+                    .with_evidence(format!("{filename} ({content_type_label})"))
+                    .with_remediation(
+                        "Treat attachments whose filename extension and declared Content-Type disagree as suspicious. Verify with the sender out of band and inspect only in an isolated environment if necessary.",
+                    )
+                    .with_metadata(metadata),
+                );
+            }
+        }
         let mut content_scanned: Option<bool> = None;
 
         if text_like {
@@ -923,6 +1087,52 @@ mod tests {
             .findings
             .iter()
             .any(|finding| finding.rule_id == "AIR-PI-001"));
+    }
+
+    #[test]
+    fn flags_attachment_extension_content_type_mismatches() {
+        let raw = build_multipart_email(&[
+            (
+                "invoice.pdf",
+                "application/x-msdownload",
+                &[0x4d, 0x5a, 0x90, 0x00],
+            ),
+            ("photo.png", "text/html", b"<p>Hello</p>"),
+            ("notes.txt", "application/pdf", b"not really a pdf"),
+            ("report.pdf", "application/pdf", b"%PDF-1.7\n"),
+            ("data.csv", "text/csv", b"a,b\n1,2\n"),
+            ("blob.bin", "application/octet-stream", &[0, 1, 2]),
+        ]);
+        let result = sanitize_email(&raw, SanitizeEmailOptions::new(&rules())).expect("email");
+        let mismatch = |name: &str| {
+            attachment_findings_for(&result, name)
+                .into_iter()
+                .find(|finding| finding.rule_id == "AIR-ATTACHMENT-003")
+        };
+        let pdf = mismatch("invoice.pdf").expect("pdf mismatch");
+        assert_eq!(pdf.severity, Severity::High);
+        assert_eq!(
+            pdf.metadata
+                .as_ref()
+                .and_then(|metadata| metadata.get("extensionGroup"))
+                .and_then(Value::as_str),
+            Some("pdf")
+        );
+        assert_eq!(
+            pdf.metadata
+                .as_ref()
+                .and_then(|metadata| metadata.get("mimeGroup"))
+                .and_then(Value::as_str),
+            Some("executable")
+        );
+        assert_eq!(mismatch("photo.png").expect("png").severity, Severity::High);
+        assert_eq!(
+            mismatch("notes.txt").expect("txt").severity,
+            Severity::Medium
+        );
+        assert!(mismatch("report.pdf").is_none());
+        assert!(mismatch("data.csv").is_none());
+        assert!(mismatch("blob.bin").is_none());
     }
 
     #[test]

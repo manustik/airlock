@@ -187,6 +187,58 @@ describe('email attachment scanning', () => {
     ).toBe(false);
   });
 
+  it('flags attachment extension and content-type mismatches', async () => {
+    const raw = buildMultipartEmail([
+      {
+        filename: 'invoice.pdf',
+        contentType: 'application/x-msdownload',
+        content: Buffer.from([0x4d, 0x5a, 0x90, 0x00]),
+      },
+      {
+        filename: 'photo.png',
+        contentType: 'text/html',
+        content: '<p>Hello</p>',
+      },
+      {
+        filename: 'notes.txt',
+        contentType: 'application/pdf',
+        content: 'not really a pdf',
+      },
+      {
+        filename: 'report.pdf',
+        contentType: 'application/pdf',
+        content: Buffer.from('%PDF-1.7\n'),
+      },
+      {
+        filename: 'data.csv',
+        contentType: 'text/csv',
+        content: 'a,b\n1,2\n',
+      },
+      {
+        filename: 'blob.bin',
+        contentType: 'application/octet-stream',
+        content: Buffer.from([0, 1, 2]),
+      },
+    ]);
+    const result = await sanitizeEmail(raw, { rules });
+    const mismatch = (name: string) =>
+      result.findings.find(
+        (finding) =>
+          finding.ruleId === 'AIR-ATTACHMENT-003' &&
+          finding.metadata?.attachment === name,
+      );
+    const pdf = mismatch('invoice.pdf');
+    expect(pdf?.severity).toBe('high');
+    expect(pdf?.metadata?.extensionGroup).toBe('pdf');
+    expect(pdf?.metadata?.mimeGroup).toBe('executable');
+    expect(pdf?.metadata?.mime).toBe('application/x-msdownload');
+    expect(mismatch('photo.png')?.severity).toBe('high');
+    expect(mismatch('notes.txt')?.severity).toBe('medium');
+    expect(mismatch('report.pdf')).toBeUndefined();
+    expect(mismatch('data.csv')).toBeUndefined();
+    expect(mismatch('blob.bin')).toBeUndefined();
+  });
+
   it('keeps ordinary messages without attachments clean', async () => {
     const raw = [
       'From: Support <support@example.com>',
