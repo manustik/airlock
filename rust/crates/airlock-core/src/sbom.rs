@@ -87,7 +87,7 @@ fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
     )
 }
 
-fn now_iso8601() -> String {
+pub(crate) fn now_iso8601() -> String {
     let duration = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
