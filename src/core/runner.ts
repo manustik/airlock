@@ -110,6 +110,23 @@ export interface RunAgentResult {
   plan: SandboxPlan;
 }
 
+/** Machine-readable dry-run plan (plan fields plus optional loaded policy metadata). */
+export function formatRunPlanJson(
+  plan: SandboxPlan,
+  policyInfo?: { path: string; sha256: string },
+): string {
+  return `${JSON.stringify(
+    {
+      ...plan,
+      ...(policyInfo
+        ? { policy: { path: policyInfo.path, sha256: policyInfo.sha256 } }
+        : {}),
+    },
+    null,
+    2,
+  )}\n`;
+}
+
 export function detectContainerRuntime(
   preferred: ContainerRuntimePreference = 'auto',
   allowFallback = false,

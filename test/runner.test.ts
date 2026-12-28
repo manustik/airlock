@@ -5,6 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  appendAuditEvent,
+  buildAuditRunList,
+  collectAuditRuns,
+  formatRunPlanJson,
   GIT_GUARD_SCRIPT,
   prepareRunWorkspace,
   readAuditLog,
@@ -352,5 +356,95 @@ printf 'REAL_GIT_CALLED:%s\\n' "$*"
     );
     expect(allowedRemoteAdd.status).toBe(0);
     expect(allowedRemoteAdd.stdout).toContain('REAL_GIT_CALLED:remote add origin');
+  });
+});
+
+describe('machine-readable run plans and audit summaries', () => {
+  it('serializes a dry-run plan with optional policy metadata', async () => {
+    const repo = await createAgentRepo();
+    const stateDir = await mkdtemp(path.join(os.tmpdir(), 'airlock-plan-json-'));
+    const result = await runAgent({
+      repoPath: repo,
+      agent: 'test',
+      command: 'echo',
+      dryRun: true,
+      stateDir,
+      allowedDomains: ['api.example.com'],
+    });
+    const parsed = JSON.parse(
+      formatRunPlanJson(result.plan, {
+        path: '/tmp/policy.yaml',
+        sha256: 'abc123',
+      }),
+    ) as Record<string, unknown>;
+    expect(parsed.runId).toBe(result.plan.runId);
+    expect(parsed.network).toBe('proxy');
+    expect(parsed.allowedDomains).toEqual(['api.example.com']);
+    expect(parsed.runtimeArgs).toEqual(result.plan.runtimeArgs);
+    expect(parsed.policy).toEqual({
+      path: '/tmp/policy.yaml',
+      sha256: 'abc123',
+    });
+    const withoutPolicy = JSON.parse(formatRunPlanJson(result.plan)) as Record<
+      string,
+      unknown
+    >;
+    expect(withoutPolicy.policy).toBeUndefined();
+  });
+
+  it('lists and summarizes multiple audit runs under a state directory', async () => {
+    const stateDir = await mkdtemp(path.join(os.tmpdir(), 'airlock-audit-list-'));
+    const validLog = path.join(stateDir, 'runs', 'run-1', 'audit.jsonl');
+    const invalidLog = path.join(stateDir, 'runs', 'run-2', 'audit.jsonl');
+    await mkdir(path.dirname(validLog), { recursive: true });
+    await writeFile(
+      path.join(stateDir, 'runs', 'run-1', 'run.json'),
+      JSON.stringify({
+        runId: 'run-1',
+        agent: 'claude',
+        profile: 'untrusted',
+        image: 'airlock-agent:latest',
+        repoPath: '/tmp/repo',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      }),
+      'utf8',
+    );
+    await appendAuditEvent(validLog, 'session_created', { runId: 'run-1' });
+    await appendAuditEvent(validLog, 'run_finished', { exitCode: 0 });
+    await mkdir(path.dirname(invalidLog), { recursive: true });
+    await appendAuditEvent(invalidLog, 'session_created', {
+      runId: 'run-2',
+      agent: 'codex',
+    });
+    const raw = await readFile(invalidLog, 'utf8');
+    await writeFile(
+      invalidLog,
+      raw.replace('"type":"session_created"', '"type":"tampered"'),
+      'utf8',
+    );
+
+    const runs = await collectAuditRuns(stateDir);
+    expect(runs).toHaveLength(2);
+    expect(runs[0]).toMatchObject({
+      runId: 'run-1',
+      valid: true,
+      events: 2,
+      agent: 'claude',
+      profile: 'untrusted',
+      eventTypes: ['session_created', 'run_finished'],
+    });
+    expect(runs[1]).toMatchObject({
+      runId: 'run-2',
+      valid: false,
+      events: 1,
+      agent: null,
+    });
+    expect(runs[1]?.errors.length).toBeGreaterThan(0);
+
+    const summary = buildAuditRunList(stateDir, runs);
+    expect(summary.schemaVersion).toBe(1);
+    expect(summary.root).toBe(path.resolve(stateDir));
+    expect(summary.count).toBe(2);
+    expect(summary.runs.map((run) => run.runId)).toEqual(['run-1', 'run-2']);
   });
 });

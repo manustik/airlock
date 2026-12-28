@@ -182,6 +182,9 @@ airlock run --repo . --agent claude --policy .airlock-policy.example.yaml --dry-
 # Verify the hash-chained audit log from the printed path
 airlock audit verify ~/.airlock/runs/<run-id>/audit.jsonl
 airlock audit show ~/.airlock/runs/<run-id>/audit.jsonl --json
+airlock audit list ~/.airlock --json
+airlock audit export ~/.airlock --output audit-runs.json
+airlock run --repo . --agent claude --dry-run --json
 ```
 
 See [`docs/safe-runner.md`](docs/safe-runner.md) for the full security model, profiles, image building, and limitations.

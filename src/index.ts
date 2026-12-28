@@ -93,13 +93,18 @@ export {
   readAuditLog,
   verifyAuditLog,
   computeAuditHash,
+  collectAuditRuns,
+  buildAuditRunList,
   type AuditEvent,
   type AuditVerification,
+  type AuditRunSummary,
+  type AuditRunList,
 } from './core/audit.js';
 export {
   runAgent,
   prepareRunWorkspace,
   detectContainerRuntime,
+  formatRunPlanJson,
   type RunAgentOptions,
   type RunAgentResult,
   type RunProfile,
