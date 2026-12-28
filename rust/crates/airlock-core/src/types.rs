@@ -50,6 +50,65 @@ impl TargetKind {
     }
 }
 
+/// Aggregated scan risk: `none` when there are no findings, otherwise the
+/// highest finding severity (matches the TypeScript `Severity | 'none'`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Risk {
+    #[default]
+    None,
+    Info,
+    Low,
+    Medium,
+    High,
+    Critical,
+}
+
+impl Risk {
+    pub fn from_severity(severity: Option<Severity>) -> Self {
+        match severity {
+            None => Risk::None,
+            Some(Severity::Info) => Risk::Info,
+            Some(Severity::Low) => Risk::Low,
+            Some(Severity::Medium) => Risk::Medium,
+            Some(Severity::High) => Risk::High,
+            Some(Severity::Critical) => Risk::Critical,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Risk::None => "none",
+            Risk::Info => "info",
+            Risk::Low => "low",
+            Risk::Medium => "medium",
+            Risk::High => "high",
+            Risk::Critical => "critical",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SeverityCounts {
+    pub info: usize,
+    pub low: usize,
+    pub medium: usize,
+    pub high: usize,
+    pub critical: usize,
+}
+
+impl SeverityCounts {
+    pub fn increment(&mut self, severity: Severity) {
+        match severity {
+            Severity::Info => self.info += 1,
+            Severity::Low => self.low += 1,
+            Severity::Medium => self.medium += 1,
+            Severity::High => self.high += 1,
+            Severity::Critical => self.critical += 1,
+        }
+    }
+}
+
 /// A single scanner finding. Field names match the TypeScript JSON contract.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

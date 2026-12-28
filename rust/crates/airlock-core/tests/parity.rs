@@ -186,12 +186,15 @@ fn corpus_fixtures_match_typescript_expectations() {
     }
 
     for entry in &manifest.benign {
-        if entry.kind == "repo" {
-            // Repository scanner parity lands in Phase 3.
-            continue;
-        }
-        let raw = fs::read_to_string(fixtures.join(&entry.path)).expect("read benign fixture");
-        let findings = corpus_findings(&entry.kind, &raw, &rules);
+        let findings = if entry.kind == "repo" {
+            let options = airlock_core::ScanRepoOptions::new(&rules);
+            airlock_core::scan_repo(&fixtures.join(&entry.path), &options)
+                .expect("scan benign repo fixture")
+                .findings
+        } else {
+            let raw = fs::read_to_string(fixtures.join(&entry.path)).expect("read benign fixture");
+            corpus_findings(&entry.kind, &raw, &rules)
+        };
         let high_or_critical: Vec<_> = findings
             .iter()
             .filter(|finding| matches!(finding.severity, Severity::High | Severity::Critical))
@@ -202,6 +205,13 @@ fn corpus_fixtures_match_typescript_expectations() {
             entry.id,
             high_or_critical
         );
+        if entry.kind == "repo" {
+            assert!(
+                findings.is_empty(),
+                "benign repo fixture produced findings: {:?}",
+                findings
+            );
+        }
     }
 }
 
