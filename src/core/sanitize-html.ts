@@ -36,6 +36,8 @@ const SKIP_TAGS = new Set([
   'object',
   'embed',
   'svg',
+  'math',
+  'portal',
   'canvas',
   'meta',
   'link',
@@ -307,13 +309,47 @@ function inspectText(
 }
 
 function plainTextOf(node: MinimalNode): string {
-  if (node.type === 'text') return node.data ?? '';
-  if (node.type === 'comment') return '';
-  const tag = (node.name ?? '').toLowerCase();
-  if (SKIP_TAGS.has(tag)) return '';
   const chunks: string[] = [];
-  for (const child of node.children ?? []) chunks.push(plainTextOf(child));
+  const stack: MinimalNode[] = [node];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) continue;
+    if (current.type === 'text') {
+      chunks.push(current.data ?? '');
+      continue;
+    }
+    if (current.type === 'comment') continue;
+    const tag = (current.name ?? '').toLowerCase();
+    if (SKIP_TAGS.has(tag)) continue;
+    const children = current.children ?? [];
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      stack.push(children[index]!);
+    }
+  }
   return chunks.join('');
+}
+
+function embeddedTextOf(node: MinimalNode): string {
+  const chunks: string[] = [];
+  const stack: MinimalNode[] = [node];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) continue;
+    if (current.type === 'text') {
+      chunks.push(current.data ?? '');
+      continue;
+    }
+    if (current.type === 'comment') continue;
+    const children = current.children ?? [];
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      stack.push(children[index]!);
+    }
+  }
+  return chunks.join(' ');
+}
+
+function strongerSeverity(a: Severity, b: Severity): Severity {
+  return SEVERITY_ORDER[a] >= SEVERITY_ORDER[b] ? a : b;
 }
 
 function normalizeExtractedText(text: string): string {
@@ -385,24 +421,181 @@ export function sanitizeHtml(
     findings.push(...analysisFindings);
   };
 
+  type WalkItem =
+    | { kind: 'node'; node: MinimalNode }
+    | { kind: 'text'; value: string };
+
   const walk = (nodes: MinimalNode[]): void => {
-    for (const node of nodes) {
+    const stack: WalkItem[] = [];
+    for (let index = nodes.length - 1; index >= 0; index -= 1) {
+      stack.push({ kind: 'node', node: nodes[index]! });
+    }
+    while (stack.length > 0) {
+      const item = stack.pop()!;
+      if (item.kind === 'text') {
+        chunks.push(item.value);
+        continue;
+      }
+      const node = item.node;
       if (node.type === 'text') {
         chunks.push(node.data ?? '');
         continue;
       }
       if (node.type === 'comment') continue;
       if (node.type !== 'tag' && node.type !== 'script' && node.type !== 'style') {
-        if (node.children) walk(node.children);
+        const children = node.children ?? [];
+        for (let index = children.length - 1; index >= 0; index -= 1) {
+          stack.push({ kind: 'node', node: children[index]! });
+        }
         continue;
       }
       const tag = (node.name ?? '').toLowerCase();
-      if (SKIP_TAGS.has(tag)) continue;
+      const attribs = node.attribs ?? {};
+
+      const pushEmbeddedAnalysis = (analysis: Finding[]): void => {
+        findings.push(...stripLocations(analysis));
+      };
+
+      if (tag === 'meta') {
+        const httpEquiv = (attribs['http-equiv'] ?? '').trim().toLowerCase();
+        if (httpEquiv === 'refresh') {
+          const content = (attribs.content ?? '').trim();
+          const finding: Finding = {
+            ruleId: 'AIR-HIDDEN-HTML-META-REFRESH',
+            severity: /(?:https?:|javascript:|data:)/i.test(content) ? 'high' : 'medium',
+            title: 'HTML meta refresh redirect',
+            message:
+              'A <meta http-equiv="refresh"> tag can silently redirect the page or open a URL while remaining invisible in extracted text.',
+            category: 'hidden-content',
+            evidence: sanitizeForDisplay(
+              content || '<meta http-equiv="refresh">',
+              180,
+            ),
+            remediation:
+              'Strip meta refresh tags from untrusted HTML before rendering or passing it to an AI agent.',
+            metadata: {
+              tag: 'meta',
+              httpEquiv: 'refresh',
+              ...(content ? { content } : {}),
+            },
+          };
+          if (options.filePath) finding.file = options.filePath;
+          findings.push(finding);
+        }
+        continue;
+      }
+
+      if (tag === 'portal') {
+        const src = (attribs.src ?? '').trim();
+        const innerText = normalizeExtractedText(embeddedTextOf(node));
+        const analysis = innerText ? inspectText(innerText, options) : [];
+        const base: Severity = /^https?:/i.test(src) ? 'high' : 'medium';
+        const severity = analysis.length > 0 ? strongerSeverity(base, hiddenSeverity(analysis)) : base;
+        const finding: Finding = {
+          ruleId: 'AIR-HIDDEN-HTML-PORTAL',
+          severity,
+          title: 'Embedded HTML portal element',
+          message:
+            'A <portal> element embeds another document that is not represented in extracted text and can carry hidden instructions or active content.',
+          category: 'hidden-content',
+          evidence: sanitizeForDisplay(src || '<portal>', 180),
+          remediation:
+            'Remove <portal> elements and embedded documents from untrusted HTML.',
+          metadata: { tag: 'portal', ...(src ? { src } : {}) },
+        };
+        if (options.filePath) finding.file = options.filePath;
+        findings.push(finding);
+        pushEmbeddedAnalysis(analysis);
+        continue;
+      }
+
+      if (tag === 'svg' || tag === 'math') {
+        const innerText = normalizeExtractedText(embeddedTextOf(node));
+        const analysis = innerText ? inspectText(innerText, options) : [];
+        const attrText = Object.entries(attribs)
+          .map(([key, value]) => `${key}=${value}`)
+          .join(' ');
+        const attrAnalysis = attrText ? inspectText(attrText, options) : [];
+        const combined = [...analysis, ...attrAnalysis];
+        const severity = combined.length > 0 ? hiddenSeverity(combined) : 'medium';
+        const isSvg = tag === 'svg';
+        const finding: Finding = {
+          ruleId: isSvg ? 'AIR-HIDDEN-HTML-SVG' : 'AIR-HIDDEN-HTML-MATHML',
+          severity,
+          title: isSvg ? 'Embedded SVG markup' : 'Embedded MathML markup',
+          message: isSvg
+            ? 'An <svg> subtree is excluded from visible text but can contain hidden text, attributes or active content.'
+            : 'A <math> subtree is excluded from visible text but can contain hidden text or annotations.',
+          category: 'hidden-content',
+          evidence: sanitizeForDisplay(
+            innerText || `<${tag}>`,
+            180,
+          ),
+          remediation:
+            'Remove embedded SVG/MathML subtrees from untrusted HTML unless they are strictly needed and reviewed.',
+          metadata: { tag },
+        };
+        if (options.filePath) finding.file = options.filePath;
+        findings.push(finding);
+        pushEmbeddedAnalysis(combined);
+        continue;
+      }
+
+      if (tag === 'form') {
+        const action = (attribs.action ?? '').trim();
+        if (action) {
+          const innerText = normalizeExtractedText(embeddedTextOf(node));
+          const analysis = innerText ? inspectText(innerText, options) : [];
+          const base: Severity = /^(?:https?:|javascript:|data:)/i.test(action)
+            ? 'high'
+            : 'medium';
+          const severity = analysis.length > 0 ? strongerSeverity(base, hiddenSeverity(analysis)) : base;
+          const finding: Finding = {
+            ruleId: 'AIR-HIDDEN-HTML-FORM',
+            severity,
+            title: 'HTML form with an action target',
+            message:
+              'An HTML form submits data to an action target and is excluded from extracted text; it can be used for credential phishing or data exfiltration.',
+            category: 'hidden-content',
+            evidence: sanitizeForDisplay(action, 180),
+            remediation:
+              'Remove HTML forms and action targets from untrusted content, or present the text without interactive controls.',
+            metadata: {
+              tag: 'form',
+              action,
+              ...(attribs.method ? { method: attribs.method.trim().toLowerCase() } : {}),
+            },
+          };
+          if (options.filePath) finding.file = options.filePath;
+          findings.push(finding);
+          pushEmbeddedAnalysis(analysis);
+          continue;
+        }
+      }
+
+      const formAction = (attribs.formaction ?? '').trim();
+      if (formAction) {
+        const finding: Finding = {
+          ruleId: 'AIR-HIDDEN-HTML-FORM',
+          severity: /^(?:https?:|javascript:|data:)/i.test(formAction) ? 'high' : 'medium',
+          title: 'HTML element overrides a form action target',
+          message:
+            'An HTML form control uses formaction to submit data to a different target that is not represented in extracted text.',
+          category: 'hidden-content',
+          evidence: sanitizeForDisplay(formAction, 180),
+          remediation:
+            'Remove form controls and action targets from untrusted content, or present only the readable text.',
+          metadata: { tag, attribute: 'formaction', action: formAction },
+        };
+        if (options.filePath) finding.file = options.filePath;
+        findings.push(finding);
+      }
+
       if (tag === 'br') {
         chunks.push('\n');
         continue;
       }
-      const attribs = node.attribs ?? {};
+      if (SKIP_TAGS.has(tag)) continue;
 
       for (const attribute of INSPECTED_ATTRIBUTES) {
         const value = attribs[attribute];
@@ -451,8 +644,11 @@ export function sanitizeHtml(
         suffix = '\n';
       }
       if (prefix) chunks.push(prefix);
-      if (node.children) walk(node.children);
-      if (suffix) chunks.push(suffix);
+      if (suffix) stack.push({ kind: 'text', value: suffix });
+      const children = node.children ?? [];
+      for (let index = children.length - 1; index >= 0; index -= 1) {
+        stack.push({ kind: 'node', node: children[index]! });
+      }
     }
   };
 

@@ -161,6 +161,153 @@ function isHtmlAttachment(extension: string | null, mime: string): boolean {
   return /^(?:text\/html|application\/xhtml\+xml|image\/svg\+xml|multipart\/related)$/i.test(mime);
 }
 
+const EXTENSION_CONTENT_GROUPS: Record<string, string> = {
+  exe: "executable",
+  com: "executable",
+  scr: "executable",
+  pif: "executable",
+  cpl: "executable",
+  bat: "executable",
+  cmd: "executable",
+  ps1: "executable",
+  psm1: "executable",
+  vbs: "executable",
+  vbe: "executable",
+  js: "executable",
+  jse: "executable",
+  msi: "executable",
+  msp: "executable",
+  dll: "executable",
+  lnk: "executable",
+  reg: "executable",
+  hta: "executable",
+  wsf: "executable",
+  wsh: "executable",
+  jar: "executable",
+  sh: "executable",
+  bash: "executable",
+  zsh: "executable",
+  py: "executable",
+  pl: "executable",
+  rb: "executable",
+  php: "executable",
+  apk: "executable",
+  appimage: "executable",
+  elf: "executable",
+  doc: "document",
+  docx: "document",
+  docm: "document",
+  dot: "document",
+  dotx: "document",
+  dotm: "document",
+  rtf: "document",
+  odt: "document",
+  pages: "document",
+  xls: "spreadsheet",
+  xlsx: "spreadsheet",
+  xlsm: "spreadsheet",
+  xlsb: "spreadsheet",
+  xlt: "spreadsheet",
+  xltx: "spreadsheet",
+  xltm: "spreadsheet",
+  csv: "spreadsheet",
+  tsv: "spreadsheet",
+  ods: "spreadsheet",
+  numbers: "spreadsheet",
+  ppt: "presentation",
+  pptx: "presentation",
+  pptm: "presentation",
+  pot: "presentation",
+  potx: "presentation",
+  potm: "presentation",
+  pps: "presentation",
+  ppsx: "presentation",
+  ppsm: "presentation",
+  odp: "presentation",
+  key: "presentation",
+  zip: "archive",
+  rar: "archive",
+  "7z": "archive",
+  tar: "archive",
+  gz: "archive",
+  tgz: "archive",
+  bz2: "archive",
+  xz: "archive",
+  cab: "archive",
+  arj: "archive",
+  lzh: "archive",
+  html: "html",
+  htm: "html",
+  xhtml: "html",
+  mht: "html",
+  mhtml: "html",
+  svg: "svg",
+  png: "image",
+  jpg: "image",
+  jpeg: "image",
+  gif: "image",
+  webp: "image",
+  bmp: "image",
+  tif: "image",
+  tiff: "image",
+  ico: "image",
+  avif: "image",
+  heic: "image",
+  pdf: "pdf",
+  txt: "text",
+  text: "text",
+  md: "text",
+  markdown: "text",
+  log: "text",
+  rst: "text",
+  json: "json",
+  jsonl: "json",
+  ndjson: "json",
+  xml: "xml",
+  xsl: "xml",
+  xslt: "xml",
+  rss: "xml",
+  atom: "xml",
+  eml: "email",
+};
+
+function extensionContentGroup(extension: string | null): string | null {
+  return extension ? EXTENSION_CONTENT_GROUPS[extension] ?? null : null;
+}
+
+function mimeContentGroup(mime: string): string | null {
+  if (!mime) return null;
+  if (mime === "text/html" || mime === "application/xhtml+xml") return "html";
+  if (mime === "image/svg+xml") return "svg";
+  if (mime.startsWith("image/")) return "image";
+  if (mime === "application/pdf") return "pdf";
+  if (mime === "application/json" || mime.endsWith("+json")) return "json";
+  if (mime === "text/csv") return "spreadsheet";
+  if (mime === "text/plain" || mime === "text/markdown") return "text";
+  if (mime.endsWith("/xml") || mime.endsWith("+xml")) return "xml";
+  if (/zip|rar|7z|tar|gzip|bzip2|xz|compress|cab/i.test(mime)) return "archive";
+  if (/macroenabled/i.test(mime)) {
+    if (/word/i.test(mime)) return "document";
+    if (/excel|sheet/i.test(mime)) return "spreadsheet";
+    if (/powerpoint|presentation|slide/i.test(mime)) return "presentation";
+    return "office";
+  }
+  if (/msword|wordprocessingml/i.test(mime)) return "document";
+  if (/ms-excel|spreadsheetml/i.test(mime)) return "spreadsheet";
+  if (/ms-powerpoint|presentationml/i.test(mime)) return "presentation";
+  if (
+    /x-msdownload|x-msdos-program|x-executable|x-sh|x-bat|x-msi|x-installer|javascript|ecmascript|powershell|java-archive/i.test(
+      mime,
+    )
+  ) {
+    return "executable";
+  }
+  if (mime.startsWith("message/")) return "email";
+  return null;
+}
+
+const HIGH_RISK_MISMATCH_GROUPS = new Set(["executable", "html", "svg"]);
+
 function annotateAttachmentFinding(finding: Finding, attachment: string): Finding {
   return {
     ...finding,
@@ -281,6 +428,39 @@ export async function sanitizeEmail(
         (extension !== null && risk.extensions.includes(extension)) ||
         (mime.length > 0 && risk.mimePatterns.some((pattern) => pattern.test(mime))),
     );
+    const extensionGroup = extensionContentGroup(extension);
+    const mimeGroup = mimeContentGroup(mime);
+    if (
+      extension !== null &&
+      mime.length > 0 &&
+      extensionGroup !== null &&
+      mimeGroup !== null &&
+      extensionGroup !== mimeGroup
+    ) {
+      const severity: Severity =
+        HIGH_RISK_MISMATCH_GROUPS.has(extensionGroup) ||
+        HIGH_RISK_MISMATCH_GROUPS.has(mimeGroup)
+          ? 'high'
+          : 'medium';
+      attachmentFindings.push({
+        ruleId: 'AIR-ATTACHMENT-003',
+        severity,
+        title: 'Attachment filename extension does not match content type',
+        message: `Attachment "${filename}" has extension ".${extension}" (${extensionGroup}) but Content-Type "${contentType ?? mime}" (${mimeGroup}). Its filename and declared type disagree, so treat it as suspicious.`,
+        category: 'email-attachment',
+        evidence: `${filename} (${contentType ?? mime})`,
+        remediation:
+          'Treat attachments whose filename extension and declared Content-Type disagree as suspicious. Verify with the sender out of band and inspect only in an isolated environment if necessary.',
+        metadata: {
+          attachment: filename,
+          extension,
+          ...(contentType ? { contentType } : {}),
+          mime,
+          extensionGroup,
+          mimeGroup,
+        },
+      });
+    }
 
     const contentBuffer = Buffer.isBuffer(attachment.content)
       ? attachment.content
