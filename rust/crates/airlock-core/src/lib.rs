@@ -5,6 +5,7 @@
 //! deterministic so their output can be compared field-by-field with the
 //! existing TypeScript implementation.
 
+pub mod audit;
 pub mod base64;
 pub mod comments;
 pub mod config;
@@ -16,6 +17,7 @@ pub mod incident;
 pub mod jsonc;
 mod paths;
 pub mod policy;
+pub mod report;
 pub mod rule_feed;
 pub mod rules;
 pub mod sanitize_email;
@@ -27,6 +29,10 @@ pub mod text_utils;
 pub mod types;
 pub mod unicode;
 
+pub use audit::{
+    append_audit_event, compute_audit_hash, read_audit_log, verify_audit_log, AuditEvent,
+    AuditVerification,
+};
 pub use base64::{scan_base64, ScanBase64Options};
 pub use comments::{extract_html_comments, strip_ranges, HtmlCommentSpan};
 pub use config::{
@@ -46,6 +52,13 @@ pub use policy::{
     apply_policy_to_run_options, load_policy, parse_policy_object, validate_allowed_domains,
     validate_allowed_remotes, AirlockRunPolicy, LoadedRunPolicy, NetworkMode, PolicyEnv, PolicyGit,
     PolicyLimits, PolicyNetwork, PolicyProfile, PolicyRuntime, RunPolicyInputs,
+};
+pub use report::{
+    count_by_severity, create_report, create_text_report, dedupe_findings,
+    format_findings_for_model, format_human_report, format_json_report, format_markdown_report,
+    format_report, format_sarif_report, max_severity, meets_threshold, sort_findings,
+    CreateReportOptions, FailThreshold, OutputFormat, ReportCounts, ReportTool, ScanReport,
+    ScanStats, ScanTarget,
 };
 pub use rule_feed::{
     canonical_rule_bundle_payload, install_signed_rule_bundle, sign_rule_bundle,

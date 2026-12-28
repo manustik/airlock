@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/airlock-core"]
+members = ["crates/airlock-core", "crates/airlock-cli"]
 
 [workspace.package]
 version = "0.2.0"
@@ -9,7 +9,9 @@ license = "Apache-2.0"
 repository = "https://github.com/manustik/airlock"
 
 [workspace.dependencies]
+airlock-core = { path = "crates/airlock-core" }
 base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
 ed25519-dalek = { version = "3", features = ["pem", "pkcs8"] }
 getrandom = "0.3"
 html5ever = "0.40"

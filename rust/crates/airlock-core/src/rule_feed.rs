@@ -68,7 +68,7 @@ fn js_string_for_error(value: Option<&Value>) -> String {
     }
 }
 
-fn stable_json(value: &Value) -> String {
+pub(crate) fn stable_json(value: &Value) -> String {
     match value {
         Value::Null => "null".to_string(),
         Value::Bool(flag) => flag.to_string(),
