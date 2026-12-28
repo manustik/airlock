@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
 import { readFile, stat, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { Command } from 'commander';
 import type {
   CompiledRule,
@@ -23,6 +25,8 @@ import {
   meetsThreshold,
 } from './core/report.js';
 import {
+  buildAuditRunList,
+  collectAuditRuns,
   readAuditLog,
   verifyAuditLog,
 } from './core/audit.js';
@@ -54,6 +58,7 @@ import {
   readBaselineFile,
 } from './core/sbom.js';
 import {
+  formatRunPlanJson,
   runAgent,
   type ContainerRuntimePreference,
   type RunProfile,
@@ -466,6 +471,7 @@ async function main(): Promise<void> {
     .option('--runtime <runtime>', 'Container runtime: auto, docker or podman', 'auto')
     .option('--state-dir <path>', 'Directory for run workspaces, quarantine and audit logs (outside repo)')
     .option('--dry-run', 'Prepare workspace/quarantine/audit and print sandbox plan without executing', false)
+    .option('--json', 'Print the dry-run sandbox plan as JSON (requires --dry-run)', false)
     .option('--allow-push', 'Allow git push inside the sandbox to allowlisted remotes only', false)
     .option('--allow-remote <prefix>', 'Allowed git remote URL prefix (repeatable)', collectOption, [])
     .option(
@@ -492,6 +498,7 @@ async function main(): Promise<void> {
         runtime: string;
         stateDir?: string;
         dryRun: boolean;
+        json: boolean;
         allowPush: boolean;
         allowRemote: string[];
         allowDomain: string[];
@@ -503,6 +510,9 @@ async function main(): Promise<void> {
         pidsLimit?: number;
         policy?: string;
       }, command: Command) => {
+        if (options.json && !options.dryRun) {
+          throw new Error('--json requires --dry-run.');
+        }
         const loadedPolicy = options.policy ? await loadPolicy(options.policy) : null;
         const merged = applyPolicyToRunOptions(
           loadedPolicy?.policy ?? null,
@@ -551,7 +561,16 @@ async function main(): Promise<void> {
             : {}),
         });
         const { plan } = result;
-        if (options.dryRun) {
+        if (options.dryRun && options.json) {
+          process.stdout.write(
+            formatRunPlanJson(
+              plan,
+              loadedPolicy
+                ? { path: loadedPolicy.path, sha256: loadedPolicy.sha256 }
+                : undefined,
+            ),
+          );
+        } else if (options.dryRun) {
           const lines = [
             'Airlock sandbox plan (dry-run, not executed)',
             ...(loadedPolicy
@@ -769,6 +788,47 @@ async function main(): Promise<void> {
         process.stdout.write(
           `#${event.seq} ${event.timestamp} ${event.type} ${JSON.stringify(event.data)}\n`,
         );
+      }
+    });
+
+  audit
+    .command('list [path]')
+    .description('List audit runs under a state directory (default: ~/.airlock)')
+    .option('--json', 'Print JSON summary', false)
+    .action(async (rootPath: string | undefined, options: { json: boolean }) => {
+      const root = rootPath ?? path.join(os.homedir(), '.airlock');
+      const runs = await collectAuditRuns(root);
+      if (options.json) {
+        process.stdout.write(
+          `${JSON.stringify(buildAuditRunList(root, runs), null, 2)}\n`,
+        );
+      } else if (runs.length === 0) {
+        console.log(`No audit logs found under ${path.resolve(root)}`);
+      } else {
+        for (const run of runs) {
+          console.log(
+            `${run.runId} ${run.valid ? 'valid' : 'INVALID'} events=${run.events}${run.profile ? ` profile=${run.profile}` : ''}${run.agent ? ` agent=${run.agent}` : ''}${run.createdAt ? ` createdAt=${run.createdAt}` : ''} (${run.runDir})`,
+          );
+          for (const error of run.errors) console.log(`  - ${error}`);
+        }
+      }
+    });
+
+  audit
+    .command('export [path]')
+    .description('Export a JSON summary of all audit runs under a state directory')
+    .option('--output <file>', 'Write the summary JSON to a file instead of stdout')
+    .action(async (rootPath: string | undefined, options: { output?: string }) => {
+      const root = rootPath ?? path.join(os.homedir(), '.airlock');
+      const summary = buildAuditRunList(root, await collectAuditRuns(root));
+      const json = `${JSON.stringify(summary, null, 2)}\n`;
+      if (options.output) {
+        await writeFile(options.output, json, 'utf8');
+        process.stderr.write(
+          `Audit run summary written to ${options.output} (${summary.count} run(s)).\n`,
+        );
+      } else {
+        process.stdout.write(json);
       }
     });
 
