@@ -309,20 +309,42 @@ function inspectText(
 }
 
 function plainTextOf(node: MinimalNode): string {
-  if (node.type === 'text') return node.data ?? '';
-  if (node.type === 'comment') return '';
-  const tag = (node.name ?? '').toLowerCase();
-  if (SKIP_TAGS.has(tag)) return '';
   const chunks: string[] = [];
-  for (const child of node.children ?? []) chunks.push(plainTextOf(child));
+  const stack: MinimalNode[] = [node];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) continue;
+    if (current.type === 'text') {
+      chunks.push(current.data ?? '');
+      continue;
+    }
+    if (current.type === 'comment') continue;
+    const tag = (current.name ?? '').toLowerCase();
+    if (SKIP_TAGS.has(tag)) continue;
+    const children = current.children ?? [];
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      stack.push(children[index]!);
+    }
+  }
   return chunks.join('');
 }
 
 function embeddedTextOf(node: MinimalNode): string {
-  if (node.type === 'text') return node.data ?? '';
-  if (node.type === 'comment') return '';
   const chunks: string[] = [];
-  for (const child of node.children ?? []) chunks.push(embeddedTextOf(child));
+  const stack: MinimalNode[] = [node];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) continue;
+    if (current.type === 'text') {
+      chunks.push(current.data ?? '');
+      continue;
+    }
+    if (current.type === 'comment') continue;
+    const children = current.children ?? [];
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      stack.push(children[index]!);
+    }
+  }
   return chunks.join(' ');
 }
 
@@ -399,15 +421,32 @@ export function sanitizeHtml(
     findings.push(...analysisFindings);
   };
 
+  type WalkItem =
+    | { kind: 'node'; node: MinimalNode }
+    | { kind: 'text'; value: string };
+
   const walk = (nodes: MinimalNode[]): void => {
-    for (const node of nodes) {
+    const stack: WalkItem[] = [];
+    for (let index = nodes.length - 1; index >= 0; index -= 1) {
+      stack.push({ kind: 'node', node: nodes[index]! });
+    }
+    while (stack.length > 0) {
+      const item = stack.pop()!;
+      if (item.kind === 'text') {
+        chunks.push(item.value);
+        continue;
+      }
+      const node = item.node;
       if (node.type === 'text') {
         chunks.push(node.data ?? '');
         continue;
       }
       if (node.type === 'comment') continue;
       if (node.type !== 'tag' && node.type !== 'script' && node.type !== 'style') {
-        if (node.children) walk(node.children);
+        const children = node.children ?? [];
+        for (let index = children.length - 1; index >= 0; index -= 1) {
+          stack.push({ kind: 'node', node: children[index]! });
+        }
         continue;
       }
       const tag = (node.name ?? '').toLowerCase();
@@ -605,8 +644,11 @@ export function sanitizeHtml(
         suffix = '\n';
       }
       if (prefix) chunks.push(prefix);
-      if (node.children) walk(node.children);
-      if (suffix) chunks.push(suffix);
+      if (suffix) stack.push({ kind: 'text', value: suffix });
+      const children = node.children ?? [];
+      for (let index = children.length - 1; index >= 0; index -= 1) {
+        stack.push({ kind: 'node', node: children[index]! });
+      }
     }
   };
 
