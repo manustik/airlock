@@ -22,7 +22,7 @@ airlock run --repo . --agent claude --image airlock-agent:latest \
   --env ANTHROPIC_API_KEY --allow-domain api.anthropic.com
 ```
 
-`--dry-run` prepares the workspace/quarantine/audit directory and prints the exact container runtime command (with sensitive env values redacted) without executing the agent.
+`--dry-run` prepares the workspace/quarantine/audit directory and prints the exact container runtime command (with sensitive env values redacted) without executing the agent. Add `--json` to emit the plan as machine-readable JSON (including the loaded policy path and SHA-256 when `--policy` is used).
 
 ## Agent image
 
@@ -134,6 +134,9 @@ Audit event types include `session_created`, `policy_loaded`, `workspace_prepare
 airlock audit show ~/.airlock/runs/<run-id>/audit.jsonl
 airlock audit verify ~/.airlock/runs/<run-id>/audit.jsonl
 airlock audit verify ~/.airlock/runs/<run-id>/audit.jsonl --json
+airlock audit list ~/.airlock
+airlock audit list ~/.airlock --json
+airlock audit export ~/.airlock --output audit-runs.json
 ```
 
 `audit verify` exits 1 if the chain/sequence is invalid (tampering or corruption). Workspaces are kept after the run so you can inspect/copy changes; they are not synced back automatically.
