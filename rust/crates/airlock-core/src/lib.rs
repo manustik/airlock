@@ -13,6 +13,7 @@ pub mod dom_visibility;
 pub mod encodings;
 pub mod envelope;
 pub mod error;
+pub mod fetch_url;
 pub mod incident;
 pub mod jsonc;
 mod paths;
@@ -43,6 +44,11 @@ pub use dom_visibility::{sanitize_html_with_dom_diff, DomRenderer, DomVisibility
 pub use encodings::{scan_encoded_payloads, ScanEncodedOptions};
 pub use envelope::{wrap_untrusted_content, WrapUntrustedContentOptions};
 pub use error::{Error, Result};
+pub use fetch_url::{
+    build_url_untrusted_content, fetch_url_sanitized, is_private_or_reserved_ip,
+    validate_public_http_url, validate_public_http_url_with_options, FetchError, FetchResult,
+    FetchUrlOptions, ValidatedUrl,
+};
 pub use incident::{
     scan_incident, IncidentScanOptions, IncidentScanResult, INCIDENT_RUNBOOK,
     INCIDENT_TOKEN_WARNING,

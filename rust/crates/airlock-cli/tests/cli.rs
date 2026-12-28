@@ -78,7 +78,7 @@ fn prints_version_and_help() {
     let help = run(&["--help"], None);
     assert!(help.status.success());
     let text = stdout(&help);
-    for command in ["scan", "sbom", "incident", "rules", "audit"] {
+    for command in ["scan", "sbom", "incident", "rules", "audit", "fetch"] {
         assert!(text.contains(command), "help missing {command}: {text}");
     }
 }
@@ -481,6 +481,30 @@ fn verifies_and_installs_signed_rule_bundles() {
     );
     assert_eq!(rejected.status.code(), Some(2));
     assert!(stderr(&rejected).contains("Signed rule bundle rejected"));
+}
+
+#[test]
+fn blocks_unsafe_urls_in_scan_url_and_fetch() {
+    let scan = run(
+        &["scan", "url", "http://127.0.0.1/", "--format", "json"],
+        None,
+    );
+    assert_eq!(scan.status.code(), Some(2));
+    assert!(stderr(&scan).contains("Blocked private or reserved IP address: 127.0.0.1"));
+
+    let fetch = run(&["fetch", "http://localhost/"], None);
+    assert_eq!(fetch.status.code(), Some(2));
+    assert!(stderr(&fetch).contains("Blocked local hostname: localhost"));
+
+    let credentials = run(&["fetch", "https://user:pass@example.com/"], None);
+    assert_eq!(credentials.status.code(), Some(2));
+    assert!(stderr(&credentials).contains("embedded credentials"));
+
+    let help = run(&["scan", "url", "--help"], None);
+    assert!(help.status.success());
+    let help_text = stdout(&help);
+    assert!(help_text.contains("--content"));
+    assert!(help_text.contains("--dom-diff"));
 }
 
 #[test]

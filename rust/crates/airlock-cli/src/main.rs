@@ -3,15 +3,16 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use airlock_core::{
-    apply_rule_overrides, build_email_untrusted_content, create_baseline_findings, create_report,
-    diff_against_baseline, email_raw_sha256, empty_config, format_human_report, format_report,
+    apply_rule_overrides, build_email_untrusted_content, build_url_untrusted_content,
+    create_baseline_findings, create_report, diff_against_baseline, email_raw_sha256, empty_config,
+    fetch_url_sanitized, format_findings_for_model, format_human_report, format_report,
     generate_agent_sbom, get_git_changed_files, install_signed_rule_bundle, is_finding_ignored,
     load_config, load_rules, meets_threshold, read_audit_log, read_baseline_file, sanitize_email,
     sanitize_text, scan_incident, scan_repo, sha256_hex, verify_audit_log,
     verify_signed_rule_bundle, wrap_untrusted_content, AirlockConfig, CompiledRule,
-    CreateReportOptions, FailThreshold, IncidentScanOptions, LoadRulesOptions, OutputFormat,
-    SanitizeEmailOptions, SanitizeTextOptions, ScanRepoOptions, ScanStats, ScanTarget, Severity,
-    TargetKind, WrapUntrustedContentOptions, TOOL_VERSION,
+    CreateReportOptions, FailThreshold, FetchError, FetchUrlOptions, IncidentScanOptions,
+    LoadRulesOptions, OutputFormat, SanitizeEmailOptions, SanitizeTextOptions, ScanRepoOptions,
+    ScanStats, ScanTarget, Severity, TargetKind, WrapUntrustedContentOptions, TOOL_VERSION,
 };
 use clap::{Args, Parser, Subcommand};
 use serde_json::{Map, Value};
@@ -40,6 +41,8 @@ enum Commands {
     Rules(RulesCommand),
     /// Inspect or verify hash-chained Airlock run audit logs
     Audit(AuditCommand),
+    /// Fetch a URL and print sanitized visible content wrapped as untrusted data
+    Fetch(FetchArgs),
 }
 
 #[derive(Debug, Args)]
@@ -56,6 +59,39 @@ enum ScanSubcommand {
     Email(ScanEmailArgs),
     /// Scan arbitrary text from a file, or "-" to read stdin
     Text(ScanTextArgs),
+    /// Fetch and scan a URL for hidden content and prompt injection (SSRF-safe)
+    Url(ScanUrlArgs),
+}
+
+#[derive(Debug, Args)]
+struct ScanUrlArgs {
+    /// URL to fetch (http:// or https://)
+    url: String,
+    #[command(flatten)]
+    common: ScanCommonArgs,
+    /// Include the sanitized visible content wrapped as untrusted data
+    #[arg(long = "content")]
+    content: bool,
+    /// Compare heuristic HTML input with a rendered DOM (Playwright unavailable in Rust CLI)
+    #[arg(long = "dom-diff")]
+    dom_diff: bool,
+}
+
+#[derive(Debug, Args)]
+struct FetchArgs {
+    /// URL to fetch (http:// or https://)
+    url: String,
+    /// Print JSON including report, findings, and wrapped content
+    #[arg(long = "json")]
+    json: bool,
+    #[command(flatten)]
+    rules_config: RulesAndConfigArgs,
+    /// Exit 1 if findings reach this severity (or never)
+    #[arg(long = "fail-on", default_value = "never")]
+    fail_on: String,
+    /// Compare heuristic HTML input with a rendered DOM (Playwright unavailable in Rust CLI)
+    #[arg(long = "dom-diff")]
+    dom_diff: bool,
 }
 
 #[derive(Debug, Args)]
@@ -227,6 +263,10 @@ fn core<T>(result: airlock_core::Result<T>) -> CliResult<T> {
     result.map_err(|error| error.message().to_string())
 }
 
+fn core_fetch<T>(result: std::result::Result<T, FetchError>) -> CliResult<T> {
+    result.map_err(|error| format!("{error} (fetch safety check)"))
+}
+
 fn parse_format(value: &str) -> CliResult<OutputFormat> {
     match value {
         "text" => Ok(OutputFormat::Text),
@@ -388,6 +428,89 @@ fn cmd_scan_email(args: ScanEmailArgs) -> CliResult<i32> {
         }
     }
     output_report(&report, format, fail_on)
+}
+
+fn build_url_target(url: &str, result: &airlock_core::FetchResult) -> ScanTarget {
+    ScanTarget::new(TargetKind::Url, url)
+        .with_final_url(result.final_url.clone())
+        .with_content_type(result.content_type.clone())
+        .with_sha256(result.sha256.clone())
+}
+
+fn fetch_options<'a>(rules: &'a [CompiledRule], dom_diff: bool) -> FetchUrlOptions<'a> {
+    let mut options = FetchUrlOptions::new(rules);
+    options.dom_visibility_diff = dom_diff;
+    options
+}
+
+fn cmd_scan_url(args: ScanUrlArgs) -> CliResult<i32> {
+    let format = parse_format(&args.common.format)?;
+    let fail_on = parse_fail_on(&args.common.fail_on)?;
+    let (rules, _config) = resolve_rules_and_config(&args.common.rules_config)?;
+    let result = core_fetch(fetch_url_sanitized(
+        &args.url,
+        &fetch_options(&rules, args.dom_diff),
+    ))?;
+    let envelope = if args.content {
+        Some(build_url_untrusted_content(&result))
+    } else {
+        None
+    };
+    let report = create_report(CreateReportOptions {
+        target: build_url_target(&args.url, &result),
+        findings: result.findings,
+        content: envelope.clone(),
+        warnings: result.warnings,
+        ..Default::default()
+    });
+    if format == OutputFormat::Text {
+        if let Some(envelope) = envelope {
+            write_stdout(&format!("{}\n\n{}", format_human_report(&report), envelope))?;
+            return Ok(if meets_threshold(&report.findings, fail_on) {
+                1
+            } else {
+                0
+            });
+        }
+    }
+    output_report(&report, format, fail_on)
+}
+
+fn cmd_fetch(args: FetchArgs) -> CliResult<i32> {
+    let fail_on = parse_fail_on(&args.fail_on)?;
+    let (rules, _config) = resolve_rules_and_config(&args.rules_config)?;
+    let result = core_fetch(fetch_url_sanitized(
+        &args.url,
+        &fetch_options(&rules, args.dom_diff),
+    ))?;
+    let envelope = build_url_untrusted_content(&result);
+    let exit_code = if meets_threshold(&result.findings, fail_on) {
+        1
+    } else {
+        0
+    };
+    if let Some(warnings) = &result.warnings {
+        for warning in warnings {
+            eprintln!("airlock warning: {warning}");
+        }
+    }
+    if args.json {
+        let report = create_report(CreateReportOptions {
+            target: build_url_target(&args.url, &result),
+            findings: result.findings,
+            content: Some(envelope),
+            warnings: result.warnings,
+            ..Default::default()
+        });
+        write_stdout(&format!(
+            "{}\n",
+            serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
+        ))?;
+    } else {
+        write_stdout(&envelope)?;
+        eprintln!("{}", format_findings_for_model(&result.findings, true));
+    }
+    Ok(exit_code)
 }
 
 fn cmd_scan_repo(args: ScanRepoArgs) -> CliResult<i32> {
@@ -699,8 +822,10 @@ fn run(cli: Cli) -> CliResult<i32> {
             ScanSubcommand::Text(args) => cmd_scan_text(args),
             ScanSubcommand::Email(args) => cmd_scan_email(args),
             ScanSubcommand::Repo(args) => cmd_scan_repo(args),
+            ScanSubcommand::Url(args) => cmd_scan_url(args),
         },
         Commands::Sbom(args) => cmd_sbom(args),
+        Commands::Fetch(args) => cmd_fetch(args),
         Commands::Incident(incident) => match incident.command {
             IncidentSubcommand::Scan(args) => cmd_incident_scan(args),
         },

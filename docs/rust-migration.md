@@ -19,7 +19,7 @@ rust/
   Cargo.lock
   crates/
     airlock-core/        Shared types, rules, sanitizers, repository surfaces, SBOM, incident, rule-feed, policy, reports and audit
-    airlock-cli/         clap-based CLI binary (`airlock`) for the ported core surfaces
+    airlock-cli/         clap-based CLI binary (`airlock`) for the ported core surfaces (including scan url/fetch)
     airlock-runner/      Safe Runner, network fetching/egress proxy and MCP server (planned)
 ```
 
@@ -34,7 +34,7 @@ rust/
 | 2. HTML & email | html5ever/htmlparser-equivalent sanitizer, DOM heuristics, email/attachment parsing and scanning; corpus benchmark parity | Done |
 | 3. Repository surfaces | `scan_repo` detectors, SBOM/baseline/diff, incident scan, signed rule bundles, config/policy | Done |
 | 4. CLI compatibility | `clap` CLI, JSON/text/Markdown/SARIF reports, `scan text|email|repo`, `sbom`, `rules verify|install`, `incident scan`, `audit verify|show`; `scan url`/`fetch` and runner/MCP commands move to Phase 5 | Done (core surfaces) |
-| 5. Runner & MCP | URL fetching/SSRF protections, Docker/Podman orchestration, Safe Runner policies, Rust egress proxy, MCP server, GitHub Action wrapper, published binary | Next |
+| 5. Runner & MCP | URL fetching/SSRF protections, Docker/Podman orchestration, Safe Runner policies, Rust egress proxy, MCP server, GitHub Action wrapper, published binary | In progress (5a URL fetching done) |
 | 6. Cutover | Replace npm entry point with Rust binary distribution, keep compatibility tests, archive TypeScript implementation | Planned |
 
 ## Rule compatibility note
@@ -52,6 +52,8 @@ Phase 2 status: `sanitize_html` (html5ever DOM walk, CSS/selector hidden heurist
 Phase 3 status: repository surfaces are implemented in `airlock-core`: `scan_repo` (agent file classification and deterministic walk, JSONC config parsing, hook/MCP/VS Code task/Cursor rule/skill frontmatter/plugin manifest/plugin script detectors, large local script detection, external URL risk analysis with credentials redaction, explicit config ignores/limits and `only_files` filtering), `config` parsing/loading and rule overrides, declarative run policy parsing/loading/application (`policy`), Agent SBOM generation plus baseline read/diff/findings and git diff file listing (`sbom`), incident scan of repo/home markers and `.git/config` known-bad remotes (`incident`), and Ed25519 signed rule bundle canonicalization/sign/verify/install with PKCS#8/SPKI PEM keys (`rule_feed`). The deferred benign repository fixture now runs in corpus parity. Added `ed25519-dalek` and `url`; enabled `serde_json` `preserve_order` for TypeScript-compatible key traversal; added a bounded tolerant JSONC parser (comments, trailing/extra commas, missing commas/braces and string recovery) matching the JS parser's partial-recovery behavior. Unit, parity and 22 Phase 3 integration tests pass; fixture scanner/SBOM/incident output as well as Ed25519 signatures were cross-checked against the TypeScript implementation in both directions.
 
 Phase 4 status (core CLI surfaces): added the `airlock-cli` crate with a `clap` binary named `airlock` implementing `scan text`, `scan email`, `scan repo` (config, baseline, `--diff`, limits and content envelopes), `sbom` (`--output`), `incident scan`, `rules verify|install` and `audit verify|show`. `airlock-core` gained `report` (JSON/text/Markdown/SARIF formatting, deterministic SARIF fingerprints, sorting/dedupe, thresholds and trusted model summaries) and `audit` (hash-chained JSONL append/read/verify). Report text/Markdown output and JSON/SARIF structures match TypeScript on cross-checked fixtures, and audit logs verify across Node↔Rust in both directions. Tests: 66 unit + 5 parity + 22 Phase 3 integration + 7 CLI integration tests (100 total). URL fetching (`scan url`/`fetch`), runner/MCP commands and binary packaging remain in Phases 5–6.
+
+Phase 5a status (SSRF-safe URL fetching): `airlock-core::fetch_url` implements HTTP(S) URL validation with embedded-credential/localhost blocking, private/reserved IPv4/IPv6 range detection (including IPv4-mapped/translating/NAT64/6to4/Teredo and documentation ranges), DNS resolution validation, direct pinned TCP connections to validated addresses with rustls certificate verification for HTTPS, redirect revalidation, content-type and size limits, HTML/text sanitization and untrusted-content envelopes. `airlock scan url` and `airlock fetch` are wired in the Rust CLI with formats/thresholds/content/warnings and fail-closed errors. Fetched `https://example.com` matches TypeScript on final URL, content type, SHA-256 and sanitized content/envelope; core tests cover IP classification, validation, chunked decoding, a local pinned HTTP request and sanitization/envelope construction. Remaining Phase 5b: Docker/Podman Safe Runner orchestration, Rust egress proxy, MCP server, GitHub Action wrapper and binary packaging.
 
 ## Parity strategy
 
